@@ -1379,6 +1379,11 @@ function updateActiveTools() {
   document.getElementById("active-tools-tokens").textContent = t("≈{count} tokens sent with every request", { count: tokens });
 }
 
+const PROVIDER_NAMES = { ollama: "Ollama", openai: "OpenAI", anthropic: "Anthropic", gemini: "Gemini", openrouter: "OpenRouter", mistral: "Mistral", groq: "Groq", cerebras: "Cerebras" };
+function modelLabel(provider, model) {
+  return provider ? `${PROVIDER_NAMES[provider] || provider} · ${model}` : model;
+}
+
 function initialize(data) {
   contextLength = data.context_length;
   session = data.session || {};
@@ -1390,7 +1395,8 @@ function initialize(data) {
   projectInput.value = data.project;
   // The browser backend reports model_connected; the Node backend always has its configured model.
   const modelMissing = data.model_connected === false;
-  document.getElementById("model-name").textContent = modelMissing ? t("no model connected") : data.model;
+  // The same model ID can be served by several providers, so the chip names both.
+  document.getElementById("model-name").textContent = modelMissing ? t("no model connected") : modelLabel(data.provider, data.model);
   document.getElementById("model-chip").classList.toggle("disconnected", modelMissing);
   initialTerminal = modelHeader(data.model, data.context_length);
   terminalEl.textContent = initialTerminal;

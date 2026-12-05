@@ -38,7 +38,13 @@ for (const provider of ['gemini', 'openai', 'anthropic'] as const) {
     input.messages.push(result.message, { role: 'tool', tool_call_id: 'a', tool_name: 'pwd', content: '[trimmed]' }, { role: 'tool', tool_call_id: 'b', tool_name: 'pwd', content: 'second' });
     const wire = adapter.prepare(input), json = JSON.stringify(wire); assert.match(json, /signed/); assert.match(json, /\[trimmed\]/); assert.match(json, /second/); assert.ok(!json.includes('private-key'));
     if (provider !== 'anthropic') assert.equal(wire.store, false);
-    else assert.equal((wire.messages as { content: unknown[] }[]).at(-1)!.content.length, 2);
+    else {
+      assert.equal((wire.messages as { content: unknown[] }[]).at(-1)!.content.length, 2);
+      // Claude 5 models are asked for a readable thinking summary; older models get no thinking setting.
+      assert.equal(wire.thinking, undefined);
+      for (const model of ['claude-haiku-5-5', 'claude-opus-5', 'claude-fable-5-2']) assert.deepEqual(adapter.prepare({ ...input, model }).thinking, { type: 'adaptive', display: 'summarized' });
+      for (const model of ['claude-haiku-4-5', 'claude-opus-4-8', 'claude-opus-50']) assert.equal(adapter.prepare({ ...input, model }).thinking, undefined);
+    }
     assert.equal((await adapter.complete(input)).message.content, 'héllo 🌍');
     assert.equal((await adapter.inspectTokens(input)).fidelity, 'unavailable');
     assert.equal(adapter.requestMetadata(input).provider, provider);
@@ -113,6 +119,14 @@ test('Claude fragmented blocks, signatures, usage updates and stop reason', asyn
   const final = result.at(-1) as Extract<ModelEvent, { type: 'completed' }>;
   assert.equal(final.result.message.content, 'Hié'); assert.equal(final.result.thinking, 'why'); assert.deepEqual(final.result.usage, { input: 5, output: 4 });
   assert.equal(final.result.message.continuation!.items[0]!.signature, 'signature');
+  // A call without arguments streams an empty partial_json; it is an empty object, not an invalid call.
+  const empty = new CloudAdapter('anthropic', async () => sse([
+    { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'b', name: 'pwd', input: {} } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '' } },
+    { type: 'message_delta', delta: { stop_reason: 'tool_use' } }, { type: 'message_stop' },
+  ]), 'key');
+  const emptyFinal = (await collect(empty.stream(request('anthropic')))).at(-1) as Extract<ModelEvent, { type: 'completed' }>;
+  assert.deepEqual(emptyFinal.result.message.tool_calls, [{ id: 'b', function: { name: 'pwd', arguments: {} } }]);
   const bad = new CloudAdapter('anthropic', async () => sse([{ type: 'content_block_delta', delta: {} }]), 'key'); await assert.rejects(collect(bad.stream(request())), /matching content block/);
 });
 

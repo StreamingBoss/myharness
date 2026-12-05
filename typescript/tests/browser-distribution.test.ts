@@ -85,7 +85,7 @@ test('first visit: the connect card reaches Ollama or explains how to allow this
   assert.equal(await page.locator('#connect-ollama-help').isVisible(), false); assert.equal(await page.locator('#connect-model').inputValue(), 'qwen3:8b');
   await page.locator('#connect-go').click();
   await card.waitFor({ state: 'hidden' });
-  assert.equal(await page.locator('#model-name').innerText(), 'qwen3:8b');
+  assert.equal(await page.locator('#model-name').innerText(), 'Ollama · qwen3:8b');
   await openSettings(page); assert.match(await page.locator('#browser-mode-label').innerText(), /Ollama · qwen3:8b · ready/);
   await page.waitForFunction(() => (document.querySelector('#browser-model') as HTMLSelectElement).value === 'qwen3:8b');
   // The choice is remembered: a returning visitor goes straight to the harness.
@@ -100,7 +100,7 @@ test('first visit: the connect card reaches Ollama or explains how to allow this
   await keyed.locator('#connect-api-key').fill('PRIVATE_TEST_KEY'); await keyed.locator('#connect-list').click();
   await keyed.locator('#connect-go').waitFor(); assert.equal(await keyed.locator('#connect-model').inputValue(), 'gpt-test');
   await keyed.locator('#connect-go').click(); await keyed.locator('#connect-card').waitFor({ state: 'hidden' });
-  assert.equal(await keyed.locator('#model-name').innerText(), 'gpt-test'); assert.equal(await keyed.locator('#connect-api-key').inputValue(), '');
+  assert.equal(await keyed.locator('#model-name').innerText(), 'OpenAI · gpt-test'); assert.equal(await keyed.locator('#connect-api-key').inputValue(), '');
   const stored = await keyed.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('connect-key'); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
     const dump: unknown[] = [];
