@@ -194,7 +194,8 @@ test('static browser distribution runs the backend in a Worker, saves sessions/f
   assert.equal((await fetch(base + '/%2e%2e%2fpackage.json')).status, 404);
   assert.match(await (await fetch(base + '/README.txt')).text(), /static files only/);
   assert.equal((await fetch(base + '/backend-worker.js.map')).status, 200);
-  const manifest = JSON.parse(await readFile('dist/browser/build-manifest.json', 'utf8')) as { inputs: Record<string, unknown> };
+  assert.equal((await fetch(base + '/build-manifest.json')).status, 404);
+  const manifest = JSON.parse(await readFile('dist/browser-build-manifest.json', 'utf8')) as { inputs: Record<string, unknown> };
   assert.equal(Object.keys(manifest.inputs).some(input => input.includes('/src/node/')), false);
   const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] }); t.after(() => browser.close());
   const page = await browser.newPage(), errors: string[] = [], requests: string[] = [];

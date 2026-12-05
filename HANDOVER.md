@@ -61,7 +61,11 @@ permissions fail explicitly; opening the folder again grants them. Browser
 `run_command` is unsupported and never offered to the model. Demo replies and
 token counts are scripted/estimated; optional Ollama needs the page origin allowed
 in `OLLAMA_ORIGINS`. Build assets remain under gitignored `dist/browser`; package
-output is `dist/myharness-browser.zip`. Do not add DOM/Worker dependencies to the core.
+output is `dist/myharness-browser.zip`. To publish the page on a web server, upload exactly
+the files `node scripts/web-files.mjs` lists, in that order: it leaves out source maps
+and `README.txt`, puts `index.html` last and stops if a file names a local path. The
+esbuild manifest is written to `dist/browser-build-manifest.json`, outside the served
+folder, because it names local paths. Do not add DOM/Worker dependencies to the core.
 
 File tools resolve paths within the workspace and reject escaping or dangling
 symlinks. Bash commands run with account permissions, a timeout and process-group
