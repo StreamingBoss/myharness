@@ -15,6 +15,8 @@ const number = (value: unknown): number | undefined => typeof value === 'number'
 const endpoints = { gemini: 'https://generativelanguage.googleapis.com/v1beta/interactions', openai: 'https://api.openai.com/v1/responses', anthropic: 'https://api.anthropic.com/v1/messages' };
 
 function argumentsObject(value: unknown): Data {
+  // A call without arguments streams as an empty string (Anthropic sends `partial_json: ""`).
+  if (typeof value === 'string' && !value.trim()) return {};
   let parsed: unknown;
   try { parsed = typeof value === 'string' ? JSON.parse(value) : value; } catch { throw new Error('Invalid tool arguments; no tools were executed.'); }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid tool arguments; no tools were executed.');
@@ -58,7 +60,10 @@ export class CloudAdapter implements ModelAdapter {
     const tools = (input.tools ?? []).map(t => ({ type: 'function', ...t.function }));
     if (this.provider === 'gemini') return { model: input.model, input: history, system_instruction: system, store: false, stream: input.stream, generation_config: { max_output_tokens: max }, ...(tools.length ? { tools } : {}) };
     if (this.provider === 'openai') return { model: input.model, input: history, instructions: system, store: false, include: ['reasoning.encrypted_content'], stream: input.stream, max_output_tokens: max, ...(tools.length ? { tools: tools.map(tool => ({ ...tool, strict: false })) } : {}) };
-    return { model: input.model, messages: history, system, stream: input.stream, max_tokens: max,
+    // Claude 5 models think by default but return empty thinking text unless a summary is requested.
+    // Older models are left alone: some reject adaptive thinking, others would start thinking because of it.
+    const thinking = /^claude-(fable|mythos|opus|sonnet|haiku)-5(-|$)/.test(input.model) ? { thinking: { type: 'adaptive', display: 'summarized' } } : {};
+    return { model: input.model, messages: history, system, stream: input.stream, max_tokens: max, ...thinking,
       ...(tools.length ? { tools: tools.map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.parameters })) } : {}) };
   }
   async listModels(): Promise<ModelOption[]> {
