@@ -6,7 +6,8 @@ import { copyRecordedSessions } from './recorded-sessions.mjs';
 const output = path.resolve('dist/browser');
 // Start clean so pages retired from the distribution are never shipped from an older build.
 await rm(output, { recursive: true, force: true }); await mkdir(output, { recursive: true });
-await build({ entryPoints: { 'backend-worker': 'typescript/src/browser/worker-entry.ts', 'browser-backend': 'typescript/src/browser/index.ts', 'browser-ui': 'typescript/ui/browser.ts' }, outdir: output, bundle: true, platform: 'browser', format: 'esm', target: 'es2022', sourcemap: true, metafile: true, inject: ['scripts/buffer-shim.mjs'] }).then(result => writeFile(path.join(output, 'build-manifest.json'), JSON.stringify(result.metafile, null, 2)));
+// The esbuild manifest names absolute local paths, so it is written next to the served folder, not in it.
+await build({ entryPoints: { 'backend-worker': 'typescript/src/browser/worker-entry.ts', 'browser-backend': 'typescript/src/browser/index.ts', 'browser-ui': 'typescript/ui/browser.ts' }, outdir: output, bundle: true, platform: 'browser', format: 'esm', target: 'es2022', sourcemap: true, metafile: true, inject: ['scripts/buffer-shim.mjs'] }).then(result => writeFile(path.resolve('dist/browser-build-manifest.json'), JSON.stringify(result.metafile, null, 2)));
 await build({ entryPoints: ['typescript/src/failure.ts'], outfile: path.join(output, 'error-messages.js'), bundle: true, platform: 'browser', format: 'iife', globalName: 'MyHarnessErrors', target: 'es2022', sourcemap: true });
 const library = { agents: {}, prompts: {}, skills: {}, workspace: {
   'AGENTS.md': 'This is a learning project. Explain the files you inspect and the effect of each proposed edit. Ask before changing files.',
