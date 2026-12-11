@@ -35,12 +35,14 @@ export function browserFetch(client: WorkerClient) {
           async cancel() { await client.call('stop'); await iterator.return(undefined); },
         }), { headers: { 'content-type': 'application/x-ndjson' } });
       }
-      const session = ['/sessions/import', '/sessions/replay', '/sessions/continue'].includes(route) ? null : route.match(/^\/sessions\/([^/]+)(?:\/(activate|export))?$/);
+      const session = ['/sessions/import', '/sessions/replay', '/sessions/continue'].includes(route) ? null : route.match(/^\/sessions\/([^/]+)(?:\/(activate|export|rename))?$/);
       if (session) {
         payload = { ...value, id: decodeURIComponent(session[1]!) };
-        if (method === 'GET') action = 'getSession';
+        if (method === 'GET' && session[2] !== 'rename') action = 'getSession';
         else if (method === 'PATCH' && !session[2]) action = 'patchSession';
         else if (method === 'POST' && session[2] === 'activate') action = 'activateSession';
+        else if (method === 'POST' && session[2] === 'rename') action = 'renameSession';
+        else if (method === 'DELETE' && !session[2]) action = 'deleteSession';
       } else if (method === 'GET') {
         if (route === '/tokenize/progress') action = 'tokenizationProgress';
         else if (route === '/bootstrap' || route === '/sessions' || route === '/mcp') action = route.slice(1);
@@ -53,6 +55,7 @@ export function browserFetch(client: WorkerClient) {
         else if (route === '/sessions/replay') action = 'replayPlan';
         else if (route === '/sessions/continue') action = 'continueSession';
         else if (['/reset', '/stop', '/approve', '/explore', '/project', '/tokenize', '/vocabulary'].includes(route)) action = route.slice(1);
+        else if (route === '/chat/preview') action = 'previewTurn';
         else if (route === '/mcp/add') action = 'addMcp';
         else if (route === '/mcp/reload') action = 'reloadMcp';
         else if (route === '/mcp/preview') action = 'previewMcp';

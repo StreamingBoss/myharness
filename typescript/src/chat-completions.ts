@@ -1,9 +1,10 @@
-import { DiagnosticError, failureDetails } from './failure.js';
+import { DiagnosticError, failureDetails, serviceError } from './failure.js';
 import type { ChatMessage, ModelRequest, ToolCall } from './core.js';
 import type { FetchLike, FetchResponse } from './ollama.js';
 import { validateCalls, type ModelAdapter, type ModelDescription, type ModelEvent, type ModelOption, type ModelResult, type ModelUsage } from './model.js';
 import { readSSE } from './sse.js';
 import { unavailable, type TokenInspection } from './tokenization.js';
+import { ForeignCalls } from './foreign-history.js';
 
 type Data = Record<string, unknown>;
 const object = (value: unknown): Data => value && typeof value === 'object' && !Array.isArray(value) ? value as Data : {};
@@ -67,18 +68,19 @@ function contentParts(value: unknown): { content: string; thinking: string } {
   return { content, thinking };
 }
 
-/** Chat Completions history. Assistant turns are replayed exactly as the provider returned them, with any reasoning details. */
+/** Chat Completions history. Assistant turns are replayed exactly as the provider returned them, with any reasoning details; turns from another model are sent as text and tool calls. */
 function history(provider: string, messages: ChatMessage[]): Data[] {
+  const foreign = new ForeignCalls();
   return messages.map(message => {
-    if (message.role === 'assistant' && message.continuation) {
-      if (message.continuation.provider !== provider) throw new Error('Conversation belongs to another provider. Start a new session.');
+    if (message.role === 'assistant' && message.continuation?.provider === provider) {
+      foreign.native();
       return structuredClone(message.continuation.items[0]!);
     }
-    if (message.role === 'tool') {
-      if (!message.tool_call_id) throw new Error('Tool result is missing its call ID. Start a new session.');
-      return { role: 'tool', tool_call_id: message.tool_call_id, content: message.content };
+    if (message.role === 'tool') return { role: 'tool', tool_call_id: foreign.resultId(message), content: message.content };
+    if (message.role === 'assistant' && message.tool_calls?.length) {
+      const calls = foreign.assistant(message).map(call => ({ id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.arguments) } }));
+      return { role: 'assistant', content: message.content, tool_calls: calls };
     }
-    if (message.tool_calls?.length) throw new Error('Native tool history is missing. Start a new session.');
     return { role: message.role, content: message.content };
   });
 }
@@ -141,7 +143,7 @@ export class ChatCompletionsAdapter implements ModelAdapter {
       const reason = response.status === 401 || response.status === 403 ? 'Check your API key and account access.'
         : response.status === 402 ? (this.provider === 'openrouter' ? 'Your OpenRouter credits are used up. Add credits or choose a free model (its ID ends in :free).' : 'Your account has no credits left. Check billing with the provider.')
         : response.status === 404 ? 'Check the model ID and its availability on your account.' : response.status === 429 ? 'Quota or rate limit reached. Wait before retrying or check your provider account.' : 'Check provider availability and request limits.';
-      throw new Error(`${this.provider} request failed (HTTP ${response.status}). ${reason}`);
+      throw await serviceError(this.provider, response, reason);
     }
     return response;
   }

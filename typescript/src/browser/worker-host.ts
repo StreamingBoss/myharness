@@ -44,6 +44,8 @@ export class WorkerHost {
         case 'newSession': value = { session: await backend.newSession(typeof payload.name === 'string' ? payload.name : 'New session'), sessions: (await backend.listSessions()).map(sessionSummary) }; break;
         case 'getSession': value = await backend.getSession(String(payload.id)); break;
         case 'patchSession': value = await backend.patchSession(String(payload.id), payload); break;
+        case 'renameSession': value = { session: await backend.renameSession(String(payload.id), payload.name), sessions: (await backend.listSessions()).map(sessionSummary) }; break;
+        case 'deleteSession': value = { session: await backend.deleteSession(String(payload.id)), sessions: (await backend.listSessions()).map(sessionSummary) }; break;
         case 'activateSession': value = await backend.activateSession(String(payload.id)); break;
         case 'importSession': value = { session: sessionSummary(await backend.importSession(payload)), sessions: (await backend.listSessions()).map(sessionSummary) }; break;
         case 'replayPlan': value = await backend.replayPlan(replayRequest(payload).source); break;
@@ -62,6 +64,7 @@ export class WorkerHost {
         case 'tokenizationProgress': value = await backend.tokenizationProgress(); break;
         case 'tokenize': value = await backend.tokenize(payload.event_index as number, typeof payload.session_id === 'string' ? payload.session_id : undefined); break;
         case 'vocabulary': value = await backend.vocabulary(payload); break;
+        case 'previewTurn': value = { changes: backend.previewTurn(turnAction(payload, false)) }; break;
         case 'explore': value = await backend.explore(turnAction(payload, false), payload.describe_model !== false); break;
         case 'importProject': value = await backend.importProject(payload); break;
         case 'exportProject': value = await backend.exportProject(); break;

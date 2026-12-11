@@ -1,5 +1,7 @@
 import type { ChatMessage } from './core.js';
 import type { SessionRecord } from './sessions.js';
+import type { Provider } from './model.js';
+import { isTurnSetup, revertChange, type SetupChange } from './setup-changes.js';
 
 /**
  * Step-by-step replay of a recorded session. A session already stores every harness event; this module only
@@ -69,5 +71,26 @@ export function sessionAtStep(record: SessionRecord, stepIndex: number): Session
   const events = structuredClone(record.events.slice(0, step.last + 1));
   const response = [...events].reverse().find(event => event.type === 'response' && typeof event.tokens_in === 'number');
   const { orchestration: _goal, parent_session_id: _parent, child_task: _task, ...rest } = structuredClone(record);
-  return { ...rest, events, memory: structuredClone(record.memory.slice(0, step.memory)), last_prompt_tokens: (response?.tokens_in as number | undefined) ?? 0 };
+  const continued = { ...rest, events, memory: structuredClone(record.memory.slice(0, step.memory)), last_prompt_tokens: (response?.tokens_in as number | undefined) ?? 0 };
+  return undoSetupChanges(continued, record.events.slice(step.last + 1));
+}
+
+/** Undo, latest first, the model, prompt, agent, tool and budget changes recorded after the step, so the continuation starts with the setup it had then. */
+function undoSetupChanges(session: SessionRecord, later: EventRecord[]): SessionRecord {
+  const changes = later.filter(event => event.type === 'setup_changed').flatMap(event => event.changes as SetupChange[]).reverse();
+  if (!changes.length || !session.last_turn) return session;
+  let setup = session.last_turn;
+  try {
+    for (const change of changes) {
+      setup = revertChange(setup, change);
+      if (change.what === 'prompt') session.snapshots.prompt = { name: change.from, text: change.from_text ?? '' };
+      if (change.what === 'agent') session.snapshots.agent = { name: change.from, value: change.from_value ?? null };
+    }
+  } catch { setup = undefined as unknown as typeof setup; }
+  // An imported session is untrusted: a change it cannot undo leaves no setup to continue from.
+  if (!isTurnSetup(setup)) throw new Error('This session cannot be continued from this step.');
+  Object.assign(session, { provider: setup.provider as Provider, model: setup.model, context_length: setup.context_length, last_turn: setup,
+    setup: { prompt: setup.prompt, agent: setup.agent }, settings: { ...session.settings, tools: [...setup.tools] } });
+  if (setup.max_output_tokens !== undefined) session.max_output_tokens = setup.max_output_tokens; else delete session.max_output_tokens;
+  return session;
 }

@@ -3,13 +3,36 @@ import { explainError, timeoutDuration } from './error-messages.js';
 import { english, type Translator } from './text.js';
 /** Safe, structured diagnostics shared by headless backends and their transports. */
 export type FailureSource = 'model' | 'harness' | 'bridge' | 'helper' | 'transport';
-export interface FailureDetails { source: FailureSource; component: string; reason: string; recovery: string; timeoutMs?: number }
+/** What a model service answered to a request it did not accept, kept with the session for a later post-mortem. */
+export interface ServiceResponse { status: number; request_id?: string; body?: string }
+export interface FailureDetails { source: FailureSource; component: string; reason: string; recovery: string; timeoutMs?: number; response?: ServiceResponse }
+/** A model service answered with an HTTP error. */
+export class ServiceError extends Error {
+  constructor(message: string, readonly response: ServiceResponse) { super(message); }
+}
+const ID_HEADERS = ['request-id', 'x-request-id', 'x-goog-request-id'];
+/**
+ * The error for a model service's HTTP error answer. Its status, request ID (quote it to the provider's support) and body are
+ * kept. Bodies of key errors (401, 403) are left out: some repeat part of the key. A request refused as invalid (400, 422)
+ * names the service's own reason in the message, since it says which part of the request was wrong.
+ */
+export async function serviceError(provider: string, response: { status: number; headers?: { get(name: string): string | null }; text?(): Promise<string> }, reason: string): Promise<ServiceError> {
+  const id = ID_HEADERS.map(name => response.headers?.get(name)).find(Boolean);
+  let body = '';
+  if (response.status !== 401 && response.status !== 403) { try { body = (await response.text!()).slice(0, 4000); } catch { body = ''; } }
+  const answer: ServiceResponse = { status: response.status, ...(id ? { request_id: id } : {}), ...(body ? { body } : {}) };
+  if (response.status !== 400 && response.status !== 422) return new ServiceError(`${provider} request failed (HTTP ${response.status}). ${reason}`, answer);
+  let said: unknown;
+  try { const data = JSON.parse(body) as Record<string, unknown>; const error = data.error; said = typeof error === 'string' ? error : (error as Record<string, unknown> | undefined)?.message ?? data.message ?? data.detail; } catch { said = undefined; }
+  const text = typeof said === 'string' ? said.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 400) : '';
+  return new ServiceError(`${provider} refused the request (HTTP ${response.status}).${text ? ` The service says: ${text}` : ''}`, answer);
+}
 export class DiagnosticError extends Error {
   constructor(readonly failure: FailureDetails) { super(failure.reason); }
 }
 export function failureDetails(error: unknown, source: FailureSource = 'harness', component = 'Harness backend', recovery = 'Check the selected workspace and harness settings, then retry.', timeoutMs?: number): FailureDetails {
   if (error instanceof Error && 'failure' in error && error.failure) return error.failure as FailureDetails;
-  return { source, component, reason: String(error instanceof Error ? error.message : error), recovery, ...(timeoutMs === undefined ? {} : { timeoutMs }) };
+  return { source, component, reason: String(error instanceof Error ? error.message : error), recovery, ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(error instanceof ServiceError ? { response: error.response } : {}) };
 }
 /** Callers supply a safe fallback when a transport did not provide details. */
 export function failureText(error: unknown, fallback: string, text: Translator = english): string {
@@ -30,5 +53,7 @@ export function presentFailure(failure: FailureDetails | undefined, fallback: st
   const statedLimit = reason.match(/\[Time limit: ([^\]]+)\]/);
   const limit = failure?.timeoutMs === undefined ? statedLimit?.[1] : timeoutDuration(failure.timeoutMs, text);
   const timeout = limit === undefined ? '' : '\n' + text.t('Time limit: {limit}.', { limit });
-  return `${message}${where}${timeout}\n${text.t('To continue: {next}', { next })}\n\n${text.t('Technical details:')} ${reason}`;
+  // The service's own answer stays raw, like the reason: it is what a post-mortem or the provider's support needs.
+  const answer = failure?.response ? `\nHTTP ${failure.response.status}${failure.response.request_id ? ` · request-id ${failure.response.request_id}` : ''}${failure.response.body ? `\n${failure.response.body}` : ''}` : '';
+  return `${message}${where}${timeout}\n${text.t('To continue: {next}', { next })}\n\n${text.t('Technical details:')} ${reason}${answer}`;
 }

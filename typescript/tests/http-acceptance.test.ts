@@ -31,6 +31,10 @@ test('all UI routes, static assets, CORS preflight and session lifecycle use the
   await request(`/sessions/${first.id}`, 'PATCH', { name: 'renamed', settings: { ask_approval: false } });
   await request('/sessions', 'POST', {}); await request('/sessions', 'POST', { name: 'third' });
   await request(`/sessions/${first.id}`, 'PATCH', { name: 'stale' }, 409); await request(`/sessions/${first.id}/activate`, 'POST');
+  const renamed = await (await request(`/sessions/${first.id}/rename`, 'POST', { name: 'by route' })).json() as { session: { id: string; name: string }; sessions: { id: string }[] };
+  assert.equal(renamed.session.name, 'by route'); await request(`/sessions/${first.id}/rename`, 'POST', {}, 400); await request(`/sessions/${first.id}/rename`, 'GET', undefined, 404);
+  const doomed = renamed.sessions.find(item => item.id !== first.id)!.id, left = await (await request(`/sessions/${doomed}`, 'DELETE')).json() as { session: { id: string }; sessions: { id: string }[] };
+  assert.equal(left.session.id, first.id); assert.ok(!left.sessions.some(item => item.id === doomed)); await request(`/sessions/${doomed}`, 'DELETE', undefined, 404); await request(`/sessions/${first.id}/export`, 'DELETE', undefined, 404);
   await request('/sessions/missing', 'GET', undefined, 404); await request('/sessions/missing/activate', 'POST', {}, 404);
   await request(`/sessions/${first.id}/activate`, 'PUT', undefined, 404);
   assert.deepEqual((await (await request('/sessions/replay', 'POST', { id: first.id })).json() as { steps: unknown[] }).steps, []);

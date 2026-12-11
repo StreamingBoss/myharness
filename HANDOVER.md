@@ -45,9 +45,45 @@ Node and browser backends can run without the UI; their shared core imports no
 runtime, DOM, transport or Worker APIs.
 
 Sessions are JSON-compatible with existing Python exports and saved files.
-Startup restores the latest session. Snapshots freeze the prompt, agent and skills;
-project instructions refresh on resume, compaction and project change. Reset keeps
-the transcript. Session saves are atomic and serialized within one backend process.
+Startup restores the latest session. Snapshots keep the prompt, agent and skill texts
+a conversation is sent with; project instructions refresh on resume, compaction and
+project change. Reset keeps the transcript.
+
+The sessions panel renames and deletes the session selected in the list (`Harness.renameSession` / `deleteSession`,
+`POST /sessions/<id>/rename`, `DELETE /sessions/<id>`); recorded sessions have neither. Deleting removes the session's
+child agent sessions too and needs an idle backend; deleting the open session opens the latest remaining one, or a new
+empty one. Renaming a session that is not open saves the open one afterwards, so startup still restores it (both stores
+keep `updated_at` strictly increasing). Store deletions queue behind pending saves.
+
+Every `request` event records the `model` and `provider` it was sent to (`requestProvider()`: the selected provider,
+else Ollama or the demo; an adapter's own `requestMetadata` provider wins), so a session shows which model answered each turn even after a
+mid-conversation model change.
+
+Mid-conversation changes (`setup-changes.ts`): the model, budgets, system prompt, agent,
+tools and skills (the `use_skill` tool) may change between two messages; this is a
+teaching tool, so contradictory setups are allowed. The session keeps `last_turn`, what
+the last request with memory was sent with. `previewTurn` (`POST /chat/preview`) lists the
+changes so the UI asks once, before sending; `submit` records them as a `setup_changed`
+event before `chat_user`, with the replaced prompt/agent texts, and updates the snapshots.
+`configureModel` keeps the session (only `configureModelAndNewSession` starts one).
+`sessionAtStep` undoes later changes, so a continuation starts with the setup of its step.
+Memory from another provider is sent neutrally (`foreign-history.ts`): text and tool calls
+with fresh call IDs (nine letters or digits, for Mistral), results matched by ID, name or
+order; Ollama never receives `continuation` or `provider_parts`.
+Any change but a budget change also records `{what: 'thinking', replies}` and removes the
+thinking (only that) from earlier answers in memory (`withoutThinking`): Anthropic binds each
+thinking block to the `system`, `tools` and earlier messages it followed, and on models with
+preserved thinking (Claude Haiku 5.5, Sonnet 5.5, Opus 5.5, Fable 5.1+) a changed setup
+returns HTTP 400 "The block is bound to a different conversation". Dropped thinking is not
+restored when a replay continues from a step before the change.
+
+Post-mortem of a failed request: the session already holds the `setup_changed` event, the
+`request` event with the exact body posted (`wire_request` for cloud services, `parts` for
+Ollama) and the `stopped` event. A model service's HTTP error is a `ServiceError`
+(`failure.ts`): its `failure.response` keeps the status, the request ID (for the provider's
+support) and the body, capped at 4,000 characters; key errors (401, 403) keep no body, as some
+repeat part of the key. A 400 or 422 puts the service's own reason in the message. Export the
+session to analyse it. Session saves are atomic and serialized within one backend process.
 Use distinct session directories across concurrently running processes.
 
 Browser **New Session** applies the selected model configuration and always creates
@@ -266,7 +302,12 @@ The browser edition has one entry page. Guide & Setup, the linked second tab,
 `ManagedSession`, the vault, shared/personal modes and the scripted demo option
 were removed. `BrowserHarness.bootstrap` reports `model_connected`;
 `ui/connect-card.ts` renders the first-run card from it and forwards `listModels`
-and `configureModel`. `ui/browser.ts` inserts the card above `#messages`. The page
+and `configureModel`. `ui/browser.ts` inserts the card above `#messages`; it is the
+only model picker: Settings shows a summary, and "Change model or key…" moves the same
+card into the drawer (`open()`). The drawer groups Model, Project folder, Conversation
+and Advanced (token budgets, MCP import, backend name). New Session reuses the connected
+model with the budgets; with no model connected it creates a session without contacting
+any model service. The page
 must not contact a model service before the user chooses one: listing Ollama
 models can raise the browser's local-network prompt. API keys stay in Worker
 memory only. `DemoModel` and the `demo` provider remain as a deterministic test

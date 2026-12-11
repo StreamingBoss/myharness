@@ -189,7 +189,7 @@ Accept any browser local-network permission prompt for your Ollama server.
 Sessions, virtual projects and granted directory handles are saved in IndexedDB,
 scoped to this site's origin and browser profile. Changing the host or port uses
 different storage. Clearing site data removes these saves. **Export session**
-saves the full conversation transcript, current model memory, frozen instructions
+saves the full conversation transcript, current model memory, the instructions in use
 and project workspace path (`workspace`). Use **Import Session** in the Session section
 to restore an exported session. Memory reset and compaction do not erase the saved
 transcript.
@@ -247,9 +247,12 @@ can be resumed. Replaying a saved transcript displays recorded events without
 rerunning model calls, tools or approvals. If its project folder is missing,
 choose a replacement before continuing.
 
-With memory enabled, the first turn freezes the selected system prompt, agent
-and skill contents for that session. **Reset memory** clears retained messages
-and releases those snapshots while preserving the transcript. Project `AGENTS.md`
+With memory enabled, the session keeps the system prompt, agent and skill
+contents it was sent with. The model, system prompt, agent, tools, skills and
+token budgets can still change in the middle of a conversation: before sending,
+the interface lists what changed and asks once, and the chat records each change.
+**Reset memory** clears retained messages and those snapshots while preserving
+the transcript. Project `AGENTS.md`
 instructions refresh when resuming, successfully compacting or changing projects.
 Inspect Explore to see which instructions are actually in the request.
 

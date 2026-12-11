@@ -2,6 +2,7 @@ export interface StoragePort {
   get<T>(store: string, key: string): Promise<T | undefined>;
   all<T>(store: string): Promise<T[]>;
   put(store: string, key: string, value: unknown): Promise<void>;
+  delete(store: string, key: string): Promise<void>;
   close(): void;
 }
 
@@ -15,6 +16,7 @@ export class MemoryStorage implements StoragePort {
     if (!target) { target = new Map(); this.stores.set(store, target); }
     target.set(key, structuredClone(value));
   }
+  async delete(store: string, key: string): Promise<void> { this.stores.get(store)?.delete(key); }
   close(): void { this.stores.clear(); }
 }
 
@@ -43,12 +45,14 @@ export class BrowserStorage implements StoragePort {
   private read<T>(request: IDBRequest): Promise<T> {
     return new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result as T); request.onerror = () => reject(request.error); });
   }
-  async put(store: string, key: string, value: unknown): Promise<void> {
+  async put(store: string, key: string, value: unknown): Promise<void> { return this.write(store, target => target.put(value, key)); }
+  async delete(store: string, key: string): Promise<void> { return this.write(store, target => target.delete(key)); }
+  private write(store: string, change: (target: IDBObjectStore) => void): Promise<void> {
     return new Promise((resolve, reject) => {
       const transaction = this.database.transaction(store, 'readwrite');
       transaction.oncomplete = () => resolve();
       transaction.onabort = () => reject(transaction.error ?? new Error('Browser storage transaction aborted'));
-      transaction.objectStore(store).put(value, key);
+      change(transaction.objectStore(store));
     });
   }
   close(): void { this.database.close(); }

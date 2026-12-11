@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { chromium, type Page } from 'playwright';
-import { openSessions, openSettings, openTools } from './ui-panels.js';
+import { openAdvanced, openSessions, openSettings, openTools } from './ui-panels.js';
 import { NodeHarness } from '../src/node/harness.js';
 import { createHarnessServer } from '../src/node/http.js';
 
@@ -67,10 +67,9 @@ test('Node and standalone browser settings explain their effects on hover', asyn
   await standalone.goto(base + '/?database=hover-help&goals=1');
   await standalone.waitForFunction(() => document.querySelectorAll('.tool-checkbox').length > 0);
   await checkHelp(standalone);
-  await openSettings(standalone); assert.match(await standalone.locator('#browser-api-key').getAttribute('title') || '', /Worker memory.*never saved/);
-  await openSettings(standalone); await standalone.locator('#browser-model-mode').selectOption('gemini');
-  await openSettings(standalone); await standalone.locator('#browser-token-budgets summary').click();
-  await openSettings(standalone); await standalone.locator('#browser-context-limit').hover();
-  await openSettings(standalone); assert.match(await standalone.locator('#browser-context-limit').getAttribute('title') || '', /75%.*90%.*new session/);
-  await openSettings(standalone); assert.match(await standalone.locator('#browser-output-limit').getAttribute('title') || '', /reasoning.*working-context/);
+  await openSettings(standalone); await standalone.locator('#browser-change-model').click();
+  assert.match(await standalone.locator('#connect-choose-key').getAttribute('title') || '', /billed to your account/);
+  await standalone.locator('#connect-choose-key').click(); assert.match(await standalone.locator('#connect-api-key').getAttribute('title') || '', /memory only: never saved/);
+  await openAdvanced(standalone); assert.match(await standalone.locator('#browser-context-limit').getAttribute('title') || '', /75%.*90%.*next message/);
+  assert.match(await standalone.locator('#browser-output-limit').getAttribute('title') || '', /reasoning.*working-context/);
 });

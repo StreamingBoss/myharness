@@ -125,8 +125,17 @@ ordered signed continuation replay, trimmed result serialization, terminal
 metadata, missing completion, malformed calls, unknown usage and provider errors.
 Headless tests exercise approvals, denial, Stop and compaction rollback across
 Gemini, OpenAI and Anthropic. Browser tests check secret-free persistence and
-key re-entry. `ModelControls` tests cover input clearing, state refresh without
-reload and visible failures; model-picker tests cover stale selections.
+key re-entry. `ModelControls` tests cover new sessions with and without a connected
+model, state refresh without reload and visible failures; `model-discovery` tests
+cover model lists from Ollama and cloud providers. `setup-changes` tests cover
+mid-conversation changes: comparison and undo, preview, the recorded `setup_changed`
+event, budgets changed in the same session and continuing from an earlier step;
+`setup-changes-ui` checks the confirm before sending and the chat divider.
+`session-manage-ui` renames and deletes the selected session from the sessions panel;
+the acceptance, HTTP and Worker transport tests cover the same actions without the UI,
+and that each request event records its model and provider. Cloud and
+Chat Completions tests send memory written by another provider (fresh call IDs,
+results matched by ID, name or order); Ollama never receives native items.
 
 Live authenticated browser/headless access remains unverified for Gemini, OpenAI
 and Anthropic. Optional checks, using supplied credentials and a scratch

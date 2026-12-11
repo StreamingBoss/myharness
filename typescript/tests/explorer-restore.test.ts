@@ -20,7 +20,7 @@ test('restored session exposes saved harness details despite unavailable live wo
   t.after(() => original.close()); t.after(() => restored.close());
   const imported = await restored.importSession(exported); await restored.activateSession(imported.id);
   t.mock.method(BrowserWorkspace.prototype, 'refresh', async () => { throw new Error('PRIVATE workspace failure'); });
-  const details = await restored.explore({ ...action, prompt: '', agent: '' });
+  const details = await restored.explore({ ...action, prompt: 'archived', agent: 'archived' });
   assert.equal(details.system_prompt, 'Saved system instructions');
   assert.equal((details.agent as { prompt: string }).prompt, 'Saved agent instructions');
   assert.equal((details.skills as { body: string }[])[0]!.body, 'Saved skill instructions');
@@ -30,7 +30,7 @@ test('restored session exposes saved harness details despite unavailable live wo
   assert.equal((details.warnings as string[]).length, 2);
   assert.ok(!JSON.stringify(details).includes('PRIVATE'));
   const before = descriptionCalls;
-  const localDetails = await restored.explore({ ...action, prompt: '', agent: '' }, false);
+  const localDetails = await restored.explore({ ...action, prompt: 'archived', agent: 'archived' }, false);
   assert.equal(descriptionCalls, before);
   assert.equal(localDetails.system_prompt, details.system_prompt);
   assert.equal((localDetails.warnings as string[]).length, 1);

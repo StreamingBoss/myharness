@@ -1,9 +1,10 @@
-import { DiagnosticError, failureDetails } from './failure.js';
+import { DiagnosticError, failureDetails, serviceError } from './failure.js';
 import type { ModelOption } from './model.js';
 import type { ChatMessage, ModelRequest, ToolCall } from './core.js';
 import type { FetchLike, FetchResponse } from './ollama.js';
 import { validateCalls, type ModelAdapter, type ModelDescription, type ModelEvent, type ModelResult, type ModelUsage } from './model.js';
 import { readSSE } from './sse.js';
+import { ForeignCalls } from './foreign-history.js';
 import { unavailable, type TokenInspection } from './tokenization.js';
 
 type Data = Record<string, unknown>;
@@ -23,26 +24,31 @@ function argumentsObject(value: unknown): Data {
   return parsed as Data;
 }
 function nativeHistory(provider: CloudProvider, messages: ChatMessage[]): Data[] {
-  const result: Data[] = [];
+  const result: Data[] = [], foreign = new ForeignCalls();
   for (const message of messages) {
     if (message.role === 'system') continue;
-    if (message.role === 'assistant' && message.continuation) {
-      if (message.continuation.provider !== provider) throw new Error('Conversation belongs to another provider. Start a new session.');
+    if (message.role === 'assistant' && message.continuation?.provider === provider) {
+      foreign.native();
       const items = structuredClone(message.continuation.items);
       if (provider === 'anthropic') result.push({ role: 'assistant', content: items });
       else result.push(...items);
     } else if (message.role === 'tool') {
-      if (!message.tool_call_id) throw new Error('Tool result is missing its call ID. Start a new session.');
-      if (provider === 'gemini') result.push({ type: 'function_result', name: message.tool_name, call_id: message.tool_call_id, result: [{ type: 'text', text: message.content }] });
-      else if (provider === 'openai') result.push({ type: 'function_call_output', call_id: message.tool_call_id, output: message.content });
+      const id = foreign.resultId(message);
+      if (provider === 'gemini') result.push({ type: 'function_result', name: message.tool_name, call_id: id, result: [{ type: 'text', text: message.content }] });
+      else if (provider === 'openai') result.push({ type: 'function_call_output', call_id: id, output: message.content });
       else {
-        const block = { type: 'tool_result', tool_use_id: message.tool_call_id, content: message.content };
+        const block = { type: 'tool_result', tool_use_id: id, content: message.content };
         const previous = result.at(-1);
         if (previous?.role === 'user' && Array.isArray(previous.content)) (previous.content as Data[]).push(block);
         else result.push({ role: 'user', content: [block] });
       }
+    } else if (message.role === 'assistant' && message.tool_calls?.length) {
+      // A turn from another model: its text and tool calls, without the items only that provider understands.
+      const calls = foreign.assistant(message);
+      if (provider === 'anthropic') result.push({ role: 'assistant', content: [...(message.content ? [{ type: 'text', text: message.content }] : []), ...calls.map(call => ({ type: 'tool_use', id: call.id, name: call.name, input: call.arguments }))] });
+      else if (provider === 'openai') result.push(...(message.content ? [{ role: 'assistant', content: message.content }] : []), ...calls.map(call => ({ type: 'function_call', call_id: call.id, name: call.name, arguments: JSON.stringify(call.arguments) })));
+      else result.push(...(message.content ? [{ type: 'model_output', content: [{ type: 'text', text: message.content }] }] : []), ...calls.map(call => ({ type: 'function_call', id: call.id, name: call.name, arguments: call.arguments })));
     } else {
-      if (message.tool_calls?.length) throw new Error('Native tool history is missing. Start a new session.');
       if (provider === 'gemini') result.push({ type: message.role === 'assistant' ? 'model_output' : 'user_input', content: [{ type: 'text', text: message.content }] });
       else result.push({ role: message.role, content: message.content });
     }
@@ -112,7 +118,7 @@ export class CloudAdapter implements ModelAdapter {
     if (!response.ok) {
       const reason = response.status === 401 || response.status === 403 ? 'Check your API key and account access.' : response.status === 404 ? 'Check the model ID and its availability on your account.' : response.status === 429 ? 'Quota or rate limit reached. Wait before retrying or check your provider account.' : 'Check provider availability and request limits.';
       const retry = response.headers?.get('retry-after');
-      throw new Error(`${this.provider} request failed (HTTP ${response.status}). ${reason}${retry ? ` Retry after ${retry.replace(/[^\w .:-]/g, '').slice(0, 80)}.` : ''}`);
+      throw await serviceError(this.provider, response, `${reason}${retry ? ` Retry after ${retry.replace(/[^\w .:-]/g, '').slice(0, 80)}.` : ''}`);
     }
     return response;
   }

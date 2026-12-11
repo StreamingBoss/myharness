@@ -351,7 +351,6 @@ button:hover:not(:disabled) { background: var(--btn-hover); }
 button:disabled { opacity: 0.5; cursor: default; }
 #theme-toggle { margin-left: auto; }
 
-#browser-runtime { padding: 12px; border-bottom: 1px solid var(--border); font: 13px system-ui; } #browser-runtime button, #browser-runtime input, #browser-runtime select { margin: 4px; } #browser-runtime-status { color: var(--warn-alt); margin-left: 8px; } .browser-import input { max-width: 160px; }
 
 
 /* ===== Layout: header, menus, composer, inspector ===== */
@@ -388,9 +387,26 @@ button:disabled { opacity: 0.5; cursor: default; }
 #lock-note { color: var(--warn); font-size: 12px; }
 #queue-note { margin: 4px 0 0; color: var(--fg-muted); font-size: 13px; }
 #queue-note[hidden] { display: none; }
-#settings-model #browser-runtime { padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px; }
-#settings-model #browser-runtime br { display: none; }
-#settings-model #browser-runtime button, #settings-model #browser-runtime input, #settings-model #browser-runtime select { margin: 0; }
+/* Settings groups: Model, Project folder, Conversation, then Advanced (browser edition). */
+#settings-model, .settings-group, #browser-folder-sources { display: grid; gap: 8px; }
+#settings-model:empty { display: none; }
+#settings-bar { gap: 18px; }
+.settings-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#browser-runtime-status, #browser-folder-status, #browser-mcp-status { color: var(--warn-alt); font-size: 13px; }
+#browser-mcp-import { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+#browser-runtime-status:empty, #browser-folder-status:empty, #browser-mcp-status:empty { display: none; }
+#browser-mode-label { color: var(--fg); font-weight: 600; }
+#settings-advanced { border-top: 1px solid var(--border); padding-top: 10px; font-size: 13px; }
+#settings-advanced > summary { cursor: pointer; font: 12px/1.2 ui-monospace, "SF Mono", Consolas, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-muted); }
+#settings-advanced > :not(summary) { margin-top: 12px; }
+#browser-token-budgets { display: grid; gap: 6px; }
+#browser-token-budgets[hidden], #browser-token-budgets [hidden] { display: none; }
+#browser-token-budgets p { margin: 0; color: var(--fg-muted); }
+#browser-token-budgets label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+#browser-token-budgets input { width: 110px; padding: 4px 6px; border: 1px solid var(--input-border); border-radius: 6px; background: var(--input-bg); color: var(--fg); }
+#settings-connect #connect-card { margin: 0; padding: 12px; }
+#settings-connect #connect-card h2 { font-size: 15px; }
+#lock-note { text-transform: none; letter-spacing: 0; margin-left: 6px; }
 
 #panes { flex: 1; min-height: 0; display: flex; }
 #chat-pane { flex: 0 0 42%; min-width: 0; }
@@ -504,8 +520,6 @@ button:disabled { opacity: 0.5; cursor: default; }
   #mcp-registry form { flex-wrap: wrap; }
   #mcp-registry input[type=search] { flex: 1 1 100%; }
   #explore-header { padding: 8px 12px; gap: 6px; }
-  #settings-model #browser-runtime input:not([type="checkbox"]):not([type="file"]), #settings-model #browser-runtime select { flex: 1 1 100%; min-width: 0; max-width: 100%; }
-  #settings-model #browser-runtime label { min-width: 0; max-width: 100%; }
   #explore-header button { margin-left: 0; }
   .token-controls select { max-width: 100%; }
   #vocabulary-table { display: block; overflow-x: auto; }
@@ -634,3 +648,7 @@ html, body { overflow: hidden; }
 #player button.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
 @media (max-width: 760px) { #player { padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); } }
 #input-row[hidden] { display: none !important; }
+#confirm-setup { align-items: flex-end; }
+#confirm-setup ul { margin: 6px 0 0; padding-left: 20px; }
+#confirm-setup li + li { margin-top: 4px; }
+#harness-version { font-weight: 400; font-size: 12px; color: var(--fg-faint); margin-left: 4px; }

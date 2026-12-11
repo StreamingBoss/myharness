@@ -17,6 +17,10 @@ test('the backend reports a connected model only after a real model is chosen, a
   assert.equal((await harness.bootstrap()).model_connected, false);
   await harness.configureModel({ provider: 'ollama', model: 'small:4b', url: 'http://localhost:11434' });
   state = await harness.bootstrap(); assert.equal(state.model_connected, true); assert.equal(state.model, 'small:4b');
+  // A smaller working context is applied; one above the model's maximum is refused and changes nothing.
+  await harness.configureModel({ provider: 'ollama', model: 'small:4b', contextLength: 2048 }); assert.equal((await harness.bootstrap()).context_length, 2048);
+  await assert.rejects(harness.configureModel({ provider: 'ollama', model: 'small:4b', contextLength: 8192 }), /larger than this model's maximum \(4096 tokens\)/);
+  assert.equal((await harness.bootstrap()).context_length, 2048);
   await harness.configureModel({ provider: 'openai', model: 'gpt-test', apiKey: 'PRIVATE_KEY' });
   assert.equal((await harness.bootstrap()).model_connected, true);
   assert.doesNotMatch(JSON.stringify([await storage.all('settings'), await storage.all('sessions'), await harness.bootstrap()]), /PRIVATE_KEY/);

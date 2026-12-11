@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CloudAdapter } from '../src/cloud.js';
 import { OllamaAdapter } from '../src/ollama.js';
-import { ModelPicker } from '../src/browser/model-picker.js';
 import { fixture } from './browser-fixture.js';
-import type { ModelOption } from '../src/model.js';
 
 test('Ollama discovery lists installed models without inference and handles invalid lists', async () => {
   const adapter = new OllamaAdapter(async (url, init) => {
@@ -70,29 +68,4 @@ test('browser model discovery is headless, preserves sessions and uses remembere
   await assert.rejects(backend.listModels({ provider: 'demo' }), /real model/);
   await assert.rejects(backend.listModels({ provider: 'invalid' }), /provider/);
   await assert.rejects(backend.listModels({}), /settings/);
-});
-
-test('picker controller renders loading, results and failures and ignores stale provider responses', async () => {
-  let result: ModelOption[] = [{ id: 'a', label: 'A' }], error: unknown;
-  const displayed: unknown[] = [];
-  let provider = 'ollama';
-  const picker = new ModelPicker({ async call(action, payload) { assert.equal(action, 'listModels'); assert.equal(payload!.provider, provider); if (error) throw error; return result; } }, {
-    settings: () => ({ provider }), loading: () => displayed.push('loading'), render: models => displayed.push(models), failure: message => displayed.push(message),
-  });
-  await picker.refresh(); assert.deepEqual(displayed, ['loading', result]);
-  result = []; await picker.refresh(); assert.deepEqual(displayed.at(-1), []);
-  error = new Error('offline'); await picker.refresh(); assert.equal(displayed.at(-1), 'offline');
-  error = 'invalid'; await picker.refresh(); assert.equal(displayed.at(-1), 'invalid');
-  const pending: { resolve(value: unknown): void; reject(error: unknown): void }[] = [];
-  const latest: unknown[] = [];
-  const racing = new ModelPicker({ call: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) }, {
-    settings: () => ({ provider }), loading: () => {}, render: models => latest.push(models), failure: message => latest.push(message),
-  });
-  const first = racing.refresh(); provider = 'openai'; const second = racing.refresh();
-  pending[1]!.resolve([{ id: 'new', label: 'New' }]); await second;
-  pending[0]!.resolve([{ id: 'old', label: 'Old' }]); await first;
-  assert.deepEqual(latest, [[{ id: 'new', label: 'New' }]]);
-  const third = racing.refresh(), fourth = racing.refresh();
-  pending[2]!.reject(new Error('stale')); pending[3]!.reject(new Error('current')); await Promise.all([third, fourth]);
-  assert.deepEqual(latest.at(-1), 'current'); assert.equal(latest.length, 2);
 });
