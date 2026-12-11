@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { IDBFactory } from 'fake-indexeddb';
-import { BrowserStorage } from '../src/browser/storage.js';
+import { BrowserStorage, MemoryStorage } from '../src/browser/storage.js';
 import { BrowserSessions } from '../src/browser/sessions.js';
 import { createSession } from '../src/sessions.js';
 import { loadBrowserHarness } from '../src/browser/startup.js';
@@ -24,6 +24,10 @@ test('IndexedDB store persists independent snapshots and session saves recover a
   const other = createSession({ workspace: '/workspace', model: 'scripted-demo', context_length: 4096 }); await sessions.save(other); assert.equal((await sessions.list()).length, 2);
   assert.equal((await sessions.list())[0]!.id, other.id);
   assert.ok(other.updated_at > (await sessions.load(record.id)).updated_at);
+  // A deletion waits for the saves already queued, so the session does not come back.
+  const late = sessions.save(other), removed = sessions.delete(other.id); await late; await removed;
+  assert.deepEqual((await sessions.list()).map(saved => saved.id), [record.id]); await assert.rejects(sessions.load(other.id), /session/);
+  const memory = new MemoryStorage(); await memory.delete('sessions', 'none'); await memory.put('sessions', 'a', 1); await memory.delete('sessions', 'a'); assert.deepEqual(await memory.all('sessions'), []);
   // A version upgrade invokes the open database's versionchange handler and closes it.
   await new Promise<void>((resolve, reject) => { const request = factory.open('test', 2); request.onsuccess = () => { request.result.close(); resolve(); }; request.onerror = () => reject(request.error); });
   await assert.rejects(storage.get('settings', 'x'), { name: 'InvalidStateError' });
@@ -39,11 +43,12 @@ test('IndexedDB open, read and transaction failures remain explicit, including b
       get() { const request: Request = { error: new Error('read error') }; queueMicrotask(() => request.onerror!()); return request; },
       getAll() { const request: Request = { result: [] }; queueMicrotask(() => request.onsuccess!()); return request; },
       put() { queueMicrotask(() => transaction.onabort!()); },
+      delete() { queueMicrotask(() => transaction.onabort!()); },
     }; } }; return transaction;
   } };
   const factory = { open() { const request: Request = { result: database }; queueMicrotask(() => request.onsuccess!()); return request; } } as unknown as IDBFactory;
   const storage = await BrowserStorage.open('broken', factory); await assert.rejects(storage.get('settings', 'x'), /read error/); assert.deepEqual(await storage.all('sessions'), []);
-  await assert.rejects(storage.put('settings', 'x', 1), /quota/); abortedError = null; await assert.rejects(storage.put('settings', 'x', 1), /transaction aborted/); storage.close();
+  await assert.rejects(storage.put('settings', 'x', 1), /quota/); abortedError = null; await assert.rejects(storage.put('settings', 'x', 1), /transaction aborted/); await assert.rejects(storage.delete('settings', 'x'), /transaction aborted/); storage.close();
 });
 
 test('browser startup loads the packaged library, reports fetch failures and closes storage on initialization failure', async t => {

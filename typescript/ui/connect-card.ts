@@ -42,19 +42,23 @@ export interface ConnectCardOptions {
   origin: string;
   /** Hands fresh backend state to the page after a successful connection. */
   render(state: Record<string, unknown>): void;
+  /** Token budgets the user set in Settings, sent with a hosted provider. */
+  budgets?(): { contextLength: number; maxOutputTokens: number };
 }
 type Choice = 'key' | 'ollama';
 const CLOUD = ['gemini', 'openai', 'anthropic', 'openrouter', 'mistral', 'groq', 'cerebras', 'custom'];
 
 /** View controller only: it lists and connects models through backend actions and renders `model_connected`. */
-export function mountConnectCard(document_: Document, options: ConnectCardOptions): { update(state: Record<string, unknown>): void } {
+export function mountConnectCard(document_: Document, options: ConnectCardOptions): { open(): void; update(state: Record<string, unknown>): void } {
   const node = (id: string) => document_.getElementById(id) as HTMLInputElement;
   const text = pageTranslator(), { t } = text;
   const status = (message: string) => { node('connect-status').textContent = message; };
-  let choice: Choice | undefined, dismissed = false, generation = 0, prompted = false;
+  // requested: opened from Settings, so shown even with a model connected until it connects or is cancelled.
+  let choice: Choice | undefined, dismissed = false, requested = false, connected = false, generation = 0, prompted = false;
   const settings = (): Record<string, unknown> => choice === 'ollama'
     ? { provider: 'ollama', url: node('connect-ollama-url').value, model: node('connect-model').value }
     : { provider: node('connect-provider').value, model: node('connect-model').value, ...(node('connect-provider').value === 'custom' ? { url: node('connect-custom-url').value } : {}), ...(node('connect-api-key').value ? { apiKey: node('connect-api-key').value } : {}) };
+  const visibility = () => { node('connect-card').hidden = !requested && (dismissed || connected); };
   const reset = () => { generation++; node('connect-models').hidden = true; node('connect-ollama-help').hidden = true; status(''); };
   const show = (next: Choice) => {
     choice = next; reset();
@@ -92,20 +96,29 @@ export function mountConnectCard(document_: Document, options: ConnectCardOption
   node('connect-ollama-url').addEventListener('change', () => void list());
   node('connect-list').addEventListener('click', () => void list());
   node('connect-retry').addEventListener('click', () => void list());
-  node('connect-dismiss').addEventListener('click', () => { dismissed = true; node('connect-card').hidden = true; });
+  node('connect-dismiss').addEventListener('click', () => { dismissed = true; requested = false; visibility(); });
   node('connect-go').addEventListener('click', async () => {
-    const button = node('connect-go'), value = settings();
+    const button = node('connect-go'), value = { ...settings(), ...(choice === 'ollama' ? {} : options.budgets?.()) };
     node('connect-api-key').value = ''; button.disabled = true; status(t('Connecting…'));
     try {
       await options.client.call('configureModel', value);
-      status('');
+      status(''); requested = false;
       options.render(await options.client.call('bootstrap') as Record<string, unknown>);
     } catch (error) { node('connect-models').hidden = true; status(failureText(error, (error as Error).message, text)); }
     finally { button.disabled = false; }
   });
   return {
+    /** Shows the card from Settings: the two choices again, the dismiss button reads Cancel. */
+    open() {
+      requested = true; choice = undefined; reset();
+      node('connect-key').hidden = node('connect-ollama').hidden = true;
+      node('connect-choose-key').setAttribute('aria-pressed', 'false'); node('connect-choose-ollama').setAttribute('aria-pressed', 'false');
+      node('connect-dismiss').textContent = t('Cancel'); node('connect-dismiss').title = t('Close this without changing the model.');
+      visibility();
+    },
     update(state) {
-      node('connect-card').hidden = dismissed || state.model_connected === true;
+      connected = state.model_connected === true; visibility();
+      if (typeof state.ollama_url === 'string' && choice !== 'ollama') node('connect-ollama-url').value = state.ollama_url;
       // A saved cloud session after a reload: its key was never stored, so ask for it again once.
       if (!prompted && state.model_connected !== true && state.ready === false && CLOUD.includes(String(state.provider))) {
         prompted = true; show('key'); node('connect-provider').value = String(state.provider);

@@ -13,6 +13,12 @@ export async function openSessions(page: Page): Promise<void> {
   await page.locator('#sessions-btn').click();
 }
 
+/** The Advanced group at the end of the settings drawer (browser edition) is collapsed by default. */
+export async function openAdvanced(page: Page): Promise<void> {
+  await openSettings(page);
+  if (!(await page.locator('#settings-advanced').evaluate(element => (element as HTMLDetailsElement).open))) await page.locator('#settings-advanced > summary').click();
+}
+
 /** The terminal log is the Log tab of the inspector. */
 export async function showLog(page: Page): Promise<void> {
   const view = page.locator('#explore-view');

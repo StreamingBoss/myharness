@@ -9,6 +9,8 @@ import { characters, estimateTokens, json, lines, pythonRepr, renderQwenPrompt, 
 import { skillContext, skillsSection, type Skill } from './catalog.js';
 import type { CatalogPort, RuntimePort, WorkspacePort } from './runtime.js';
 import { ESCAPE_NOTE, unescape } from './workspace.js';
+import { setupChanges, withoutThinking, type SetupChange, type TurnSetup } from './setup-changes.js';
+import { VERSION } from './version.js';
 import { createSession, sessionSummary, sessionTitle, type ChildSummary, type GoalRecord, type SessionRecord, type SessionPort } from './sessions.js';
 import { GOAL_TOOLS, GIT_TOOLS, ORCHESTRATION_TOOLS, TOOLS, TOOL_NAMES } from './tools.js';
 import { branchName, cap, commitPreview, fileDiff, formatBranches, formatLog, formatStatus, type GitPort } from './git.js';
@@ -42,6 +44,10 @@ export interface ModelPort extends InspectionPort {
   streamChat(payload: ModelRequest, signal?: AbortSignal): AsyncIterable<string>;
   request?(endpoint: string, payload: unknown, signal?: AbortSignal): Promise<Record<string, unknown>>;
 }
+/** The system prompt a new conversation starts with, if it fits the working context (prompts/<name>.md). */
+export const DEFAULT_PROMPT = 'anthropic-claude-opus-4.6-no-tools';
+/** The agent a new conversation starts with, if the catalog has it (agents/<name>.md). */
+export const DEFAULT_AGENT = 'pirate';
 export interface HarnessOptions {
   workspace: string; model: string; contextLength: number; ollama?: ModelPort; modelAdapter?: ModelAdapter; provider?: Provider; maxOutputTokens?: number; sessions?: SessionPort; runtime: RuntimePort;
   projectRoot?: string; settingsFile?: string; approvalTimeoutMs?: number; commandTimeoutMs?: number;
@@ -421,6 +427,33 @@ export class Harness implements TurnHost {
     await this.saveSession();
     return this.activeSessionRecord();
   }
+  /** Rename a saved session, active or not. Returns the active session. */
+  async renameSession(id: string, name: unknown): Promise<SessionRecord> {
+    if (typeof name !== 'string' || !name.trim()) throw new BackendError('Enter a session name.');
+    if (id === this.session.id) return this.patchSession(id, { name });
+    const record = await this.savedMaster(id);
+    record.name = await this.uniqueName(name.trim(), id);
+    await this.sessions!.save(record);
+    // Startup opens the latest saved session: that stays the active one.
+    await this.saveSession();
+    return this.activeSessionRecord();
+  }
+  /** Delete a saved session with its child agent sessions. Deleting the active one opens the latest remaining session, or a new empty one. Returns the active session. */
+  async deleteSession(id: string): Promise<SessionRecord> {
+    this.idle('deleting a session');
+    await this.savedMaster(id);
+    const sessions = this.sessions!, records = await sessions.list();
+    for (const child of records.filter(record => record.parent_session_id === id)) await sessions.delete(child.id);
+    await sessions.delete(id);
+    if (id !== this.session.id) return this.activeSessionRecord();
+    const next = records.find(record => record.id !== id && !record.parent_session_id);
+    return next ? this.activateSession(next.id) : this.newSession();
+  }
+  private async savedMaster(id: string): Promise<SessionRecord> {
+    const record = await this.getSession(id);
+    if (record.parent_session_id) throw new BackendError('Open child agents through their master session.', 403);
+    return record;
+  }
   async importSession(value: unknown): Promise<SessionRecord> {
     if (!this.sessions) throw new BackendError('Session persistence is not configured.');
     try { return await this.sessions.import(value); }
@@ -454,7 +487,7 @@ export class Harness implements TurnHost {
   async reset(): Promise<void> {
     this.idle('resetting memory');
     this.state.memory.length = 0; this.state.lastPromptTokens = 0;
-    this.session.setup = { agent: '', prompt: '' }; this.session.snapshots = {};
+    this.session.setup = { agent: '', prompt: '' }; this.session.snapshots = {}; delete this.session.last_turn;
     this.recordEvent({ type: 'reset', reason: 'memory reset', memory: this.memoryText() });
     await this.saveSession();
   }
@@ -500,8 +533,11 @@ export class Harness implements TurnHost {
         if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new BackendError('Use an HTTP(S) Ollama URL without credentials.');
         endpoint = url.href.replace(/\/$/, '');
         const port = new OllamaAdapter(fetch, endpoint);
-        try { const data = await port.request('show', { model }, this.controller.signal); const info = data.model_info as Record<string, unknown>; context = value.contextLength ?? Number(info?.[`${info['general.architecture']}.context_length`]); if (!Number.isInteger(context) || context <= 0) throw new Error('invalid context length'); }
+        let maximum = NaN;
+        try { const data = await port.request('show', { model }, this.controller.signal); const info = data.model_info as Record<string, unknown>; maximum = Number(info?.[`${info['general.architecture']}.context_length`]); context = value.contextLength ?? maximum; if (!Number.isInteger(context) || context <= 0) throw new Error('invalid context length'); }
         catch { throw new BackendError('Could not connect to Ollama. Check the URL, model and OLLAMA_ORIGINS.', 400, failureDetails('Could not connect to Ollama. Check the URL, model and OLLAMA_ORIGINS.', 'model', `Ollama / ${model}`, 'Check that Ollama is running, the model is installed, and browser access is allowed.')); }
+        // A smaller working context makes Ollama reserve less memory; a larger one than the model supports is refused.
+        if (context > maximum) throw new BackendError(`The working context (${context} tokens) is larger than this model's maximum (${maximum} tokens).`);
         candidate = new LegacyModelAdapter(port);
       } else {
         try { await candidate.describe(model, this.controller.signal); }
@@ -518,7 +554,13 @@ export class Harness implements TurnHost {
       router.selected = provider; this.state.provider = provider; this.state.model = model; this.state.contextLength = context;
       if (maxOutput !== undefined) this.state.maxOutputTokens = maxOutput; else delete this.state.maxOutputTokens;
     } finally { this.running = false; this.controller.abort(); }
-    if (selectionChanged || startNewSession) await this.newSession(); else { this.session.provider = provider; await this.saveSession(); }
+    // The model can change in the middle of a conversation: the next message records it (setup_changed) and sends the whole memory to the new model.
+    if (startNewSession) await this.newSession();
+    else if (selectionChanged || this.session.provider !== provider) {
+      Object.assign(this.session, { provider, model, context_length: context });
+      if (this.state.maxOutputTokens !== undefined) this.session.max_output_tokens = this.state.maxOutputTokens; else delete this.session.max_output_tokens;
+      await this.saveSession();
+    }
   }
   protected async saveModelEndpoint(_url: string): Promise<void> {}
   forgetApiKey(): void {
@@ -555,9 +597,11 @@ export class Harness implements TurnHost {
     const available = this.availableTools();
     // Definition estimates include names, descriptions and parameter schemas; provider framing is extra.
     const toolTokens = new Map([...TOOLS, ...ORCHESTRATION_TOOLS, ...this.mcp.definitions()].map(tool => [tool.function.name, Math.ceil(characters(json(tool)) / 4)]));
+    const agents = this.agentList();
+    const prompts = Object.entries(this.catalog.prompts()).map(([name, text]) => ({ name, tokens: Math.floor(characters(text) / 4), fits: Math.floor(characters(text) / 4) < this.state.contextLength }));
     return { provider: this.modelProvider() ?? (this.state.model === 'scripted-demo' ? 'demo' : 'ollama'), ready: this.adapter.ready(this.state.provider ?? 'ollama'), max_output_tokens: this.state.maxOutputTokens, working_context_limit: this.state.contextLength, model: this.state.model, context_length: this.state.contextLength, last_prompt_tokens: this.state.lastPromptTokens,
       memory: this.memoryText(), runtime: this.options.runtime.name, capabilities: this.options.runtime.capabilities, harness_settings: this.harnessSettings(), orchestration: this.getOrchestration(), children: this.listAgents(), unavailable_tools: this.unavailableTools(), tools: [...TOOLS.filter(tool => available.includes(tool.function.name)).map(tool => ({ name: tool.function.name, description: tool.function.description })), ...(this.allowSubagents && !this.parentId ? ORCHESTRATION_TOOLS.map(tool => ({ name: tool.function.name, description: tool.function.description, supported: true })) : []), ...this.mcp.toolList()].map(tool => ({ ...tool, tokens: toolTokens.get(String(tool.name)), tokens_estimated: true })), mcp: this.mcp.status(),
-      agents: this.agentList(), prompts: Object.entries(this.catalog.prompts()).map(([name, text]) => ({ name, tokens: Math.floor(characters(text) / 4), fits: Math.floor(characters(text) / 4) < this.state.contextLength })),
+      version: VERSION, agents, default_agent: agents.some(agent => agent.name === DEFAULT_AGENT) ? DEFAULT_AGENT : '', prompts, default_prompt: prompts.find(prompt => prompt.fits && prompt.name === DEFAULT_PROMPT)?.name ?? '',
       project: this.state.workspace, locked: this.state.memory.length ? this.session.setup : null, session: this.activeSessionRecord(), sessions: (await this.listSessions()).map(sessionSummary) };
   }
 
@@ -590,29 +634,32 @@ export class Harness implements TurnHost {
           if (expansion) { message = expansion.text; prompt = { type: 'mcp_prompt', server: expansion.server, name: expansion.name }; }
         }
       }
-      let setup = { agent: action.agent, prompt: action.prompt };
-      if (action.useMemory) {
-        if (!this.state.memory.length) {
-          this.session.setup = setup;
-          if (!Object.keys(this.session.snapshots).length) {
-            this.session.snapshots = { prompt: { name: setup.prompt, text: this.catalog.prompts()[setup.prompt] ?? '' }, agent: { name: setup.agent, value: this.catalog.agents()[setup.agent] ?? null }, skills: this.catalog.skills() };
-            this.session.project_instructions = this.catalog.projectInstructions();
-          }
+      const setup = { agent: action.agent, prompt: action.prompt };
+      const wasEmpty = !this.state.memory.length;
+      if (action.useMemory && wasEmpty) {
+        this.session.setup = setup;
+        if (!Object.keys(this.session.snapshots).length) {
+          this.session.snapshots = { prompt: { name: setup.prompt, text: this.catalog.prompts()[setup.prompt] ?? '' }, agent: { name: setup.agent, value: this.catalog.agents()[setup.agent] ?? null }, skills: this.catalog.skills() };
+          this.session.project_instructions = this.catalog.projectInstructions();
         }
-        setup = { ...this.session.setup };
       }
       const userMessage: ChatMessage = { role: 'user', content: message };
       const conversation = action.useMemory ? this.state.memory : [userMessage];
       if (action.useMemory) conversation.push(userMessage);
       const mcpTools = this.mcp.definitions();
       if (this.settlementQueue.length) conversation.push(...this.settlementQueue.splice(0));
-      const includeGoals = !this.parentId && !this.closing && action.goals !== false;
-      const requestedTools = [...action.tools, ...(includeGoals ? GOAL_TOOLS.map(tool => tool.function.name) : []), ...this.delegationTools().map(tool => tool.function.name)];
-      const available = this.availableTools();
-      const enabledTools = requestedTools.filter(name => available.includes(name) || mcpTools.some(tool => tool.function.name === name) || ORCHESTRATION_TOOLS.some(tool => tool.function.name === name) || GOAL_TOOLS.some(tool => tool.function.name === name));
+      const { includeGoals, enabledTools, kept } = this.turnTools(action, this.closing);
       // A disconnected MCP server keeps its tools selected for when it returns.
-      this.session.settings = { use_memory: action.useMemory, tools: action.tools.filter(name => enabledTools.includes(name) || this.mcp.owns(name)), ask_approval: action.askApproval, goals: action.goals !== false };
+      this.session.settings = { use_memory: action.useMemory, tools: kept, ask_approval: action.askApproval, goals: action.goals !== false };
       if (this.session.name === 'New session') this.session.name = await this.uniqueName(sessionTitle(message) || 'New session', this.session.id);
+      if (action.useMemory) {
+        const current = this.turnSetup(action, kept);
+        if (!wasEmpty) {
+          const changes = this.setupChanges(current);
+          if (changes.length) { const event = { type: 'setup_changed', changes }; this.applySetupChanges(changes); this.recordEvent(event); yield event; }
+        }
+        this.session.setup = setup; this.session.last_turn = current;
+      }
       this.recordEvent({ type: 'chat_user', content: message, ...(this.managedTurn ? { source: this.source } : {}) });
       if (prompt) { this.recordEvent(prompt); yield prompt; }
       await this.saveSession();
@@ -644,6 +691,7 @@ export class Harness implements TurnHost {
   stopReason(): string { return this.cancellationReason; }
   stoppedToolResult(): string { return this.cancellationReason === 'stopped by the user' ? STOPPED_RESULT : `stopped: ${this.cancellationReason} This tool did not run.`; }
   modelProvider(): string | undefined { return this.state.provider; }
+  requestProvider(): string { return this.state.provider ?? (this.state.model === 'scripted-demo' ? 'demo' : 'ollama'); }
   keepToolLoopThinking(): boolean { return (this.state.provider ?? this.modelPort.provider ?? 'ollama') === 'ollama'; }
   maxOutputTokens(): number | undefined { return this.state.maxOutputTokens; }
   model(): string { return this.state.model; }
@@ -661,6 +709,43 @@ export class Harness implements TurnHost {
   private selectedAgent(name: string) {
     const snapshot = this.session.snapshots.agent;
     return snapshot?.name === name ? snapshot.value : this.catalog.agents()[name] ?? null;
+  }
+  /** The tools a turn offers: `enabledTools` reach the model; `kept` are the user's choices saved with the session. */
+  private turnTools(action: TurnAction, closing = false): { includeGoals: boolean; enabledTools: string[]; kept: string[] } {
+    const mcpTools = this.mcp.definitions();
+    const includeGoals = !this.parentId && !closing && action.goals !== false;
+    const requestedTools = [...action.tools, ...(includeGoals ? GOAL_TOOLS.map(tool => tool.function.name) : []), ...this.delegationTools().map(tool => tool.function.name)];
+    const available = this.availableTools();
+    const enabledTools = requestedTools.filter(name => available.includes(name) || mcpTools.some(tool => tool.function.name === name) || ORCHESTRATION_TOOLS.some(tool => tool.function.name === name) || GOAL_TOOLS.some(tool => tool.function.name === name));
+    return { includeGoals, enabledTools, kept: action.tools.filter(name => enabledTools.includes(name) || this.mcp.owns(name)) };
+  }
+  private turnSetup(action: TurnAction, tools: string[]): TurnSetup {
+    return { provider: this.requestProvider(), model: this.state.model, context_length: this.state.contextLength,
+      ...(this.state.maxOutputTokens !== undefined ? { max_output_tokens: this.state.maxOutputTokens } : {}), prompt: action.prompt, agent: action.agent, tools };
+  }
+  /** What changed since the last request with memory. Sessions saved before `last_turn` existed compare with their saved setup. */
+  private setupChanges(current: TurnSetup): SetupChange[] {
+    const previous = this.session.last_turn ?? { ...current, prompt: this.session.setup.prompt, agent: this.session.setup.agent, tools: [...this.session.settings.tools] };
+    return setupChanges(previous, current, this.state.memory, this.state.lastPromptTokens).map(change => {
+      if (change.what === 'prompt') return { ...change, from_text: this.selectedPrompt(change.from), to_text: this.catalog.prompts()[change.to] ?? '' };
+      if (change.what === 'agent') return { ...change, from_value: this.selectedAgent(change.from), to_value: this.catalog.agents()[change.to] ?? null };
+      return change;
+    });
+  }
+  /** The saved prompt and agent follow the change: the session keeps the text it sends from now on. */
+  private applySetupChanges(changes: SetupChange[]): void {
+    for (const change of changes) {
+      if (change.what === 'prompt') this.session.snapshots.prompt = { name: change.to, text: change.to_text! };
+      if (change.what === 'agent') this.session.snapshots.agent = { name: change.to, value: change.to_value ?? null };
+      // Messages are replaced, not edited: requests already recorded keep the thinking they really sent.
+      if (change.what === 'thinking') this.state.memory.forEach((message, index) => { this.state.memory[index] = withoutThinking(message); });
+    }
+  }
+  /** The changes the next message would record, without sending it: the interface asks the user to acknowledge them first. */
+  previewTurn(action: TurnAction): SetupChange[] {
+    this.checkSession(action.sessionId);
+    if (!action.useMemory || !this.state.memory.length) return [];
+    return this.setupChanges(this.turnSetup(action, this.turnTools(action).kept));
   }
   private effectiveSkills(): Record<string, Skill> { return this.session.snapshots.skills ?? this.catalog.skills(); }
   /** The non-empty pieces of the system message, in the order they are joined. */
@@ -1282,7 +1367,7 @@ export class Harness implements TurnHost {
         warnings.push(show.template);
       }
     }
-    const setup = action.useMemory && this.state.memory.length ? this.session.setup : { agent: action.agent, prompt: action.prompt };
+    const setup = { agent: action.agent, prompt: action.prompt };
     const includeGoals = !this.parentId && action.goals !== false;
     const tools = [...TOOLS.filter(tool => this.availableTools().includes(tool.function.name)), ...this.mcp.definitions(), ...(includeGoals ? GOAL_TOOLS : []), ...(this.allowSubagents && !this.parentId ? ORCHESTRATION_TOOLS : [])].filter(tool => action.tools.includes(tool.function.name) || (includeGoals && GOAL_TOOLS.some(control => control.function.name === tool.function.name)) || ORCHESTRATION_TOOLS.some(control => control.function.name === tool.function.name));
     const history = action.useMemory ? this.state.memory : [], withSkills = action.tools.includes('use_skill');

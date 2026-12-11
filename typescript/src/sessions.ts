@@ -3,6 +3,7 @@ import type { ChatMessage } from './core.js';
 import type { Snapshots } from './catalog.js';
 import { TOOL_NAMES } from './tools.js';
 import type { ExecutionSnapshot } from './execution.js';
+import { isTurnSetup, type TurnSetup } from './setup-changes.js';
 export interface SessionRecord {
   format: "myharness-session";
   version: 1;
@@ -23,6 +24,8 @@ export interface SessionRecord {
   project_instructions: [string, string] | null;
   events: Record<string, unknown>[];
   settings: { use_memory: boolean; tools: string[]; ask_approval: boolean; goals?: boolean };
+  /** What the last request with memory was sent with: the next message records what changed since (`setup_changed`). */
+  last_turn?: TurnSetup;
   /** Optional durable autonomous-work state. Older exports deliberately omit it. */
   orchestration?: { goal?: GoalRecord; children?: ChildSummary[] };
   parent_session_id?: string;
@@ -53,6 +56,7 @@ export function createSession(input: Pick<SessionRecord, "model" | "context_leng
 export interface SessionPort {
   save(record: SessionRecord): Promise<void>;
   load(id: string): Promise<SessionRecord>;
+  delete(id: string): Promise<void>;
   list(): Promise<SessionRecord[]>;
   validate(value: unknown): SessionRecord;
   uniqueName(name: string, excludeId?: string): Promise<string>;
@@ -63,6 +67,7 @@ export abstract class SessionStore implements SessionPort {
   create = createSession;
   abstract save(record: SessionRecord): Promise<void>;
   abstract load(id: string): Promise<SessionRecord>;
+  abstract delete(id: string): Promise<void>;
   abstract list(): Promise<SessionRecord[]>;
   validate(value: unknown): SessionRecord {
     if (typeof value !== "object" || value === null) throw new Error("not a supported myharness session export");
@@ -73,6 +78,7 @@ export abstract class SessionStore implements SessionPort {
       typeof record.settings !== "object" || record.settings === null || typeof record.setup !== "object" || record.setup === null ||
       typeof record.snapshots !== "object" || record.snapshots === null) throw new Error("not a supported myharness session export");
     if (record.parent_session_id !== undefined && typeof record.parent_session_id !== 'string') throw new Error('Invalid child session parent.');
+    if (record.last_turn !== undefined && !isTurnSetup(record.last_turn)) throw new Error('Invalid last request setup.');
     if (record.orchestration !== undefined) {
       const value = record.orchestration;
       if (!value || typeof value !== 'object') throw new Error('Invalid orchestration state.');

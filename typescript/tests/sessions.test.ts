@@ -19,4 +19,9 @@ test("session store atomically saves, loads, lists, and rejects malformed record
   await writeFile(path.join(directory, "bad.json"), "{}", "utf8");
   assert.equal((await store.list()).length, 2);
   assert.throws(() => store.validate({}), /supported/);
+  // Saves in one millisecond stay ordered, and a deletion waits for the saves already queued.
+  assert.ok(second.updated_at > first.updated_at);
+  const late = store.save(first), removed = store.delete(first.id); await late; await removed;
+  await assert.rejects(store.load(first.id)); assert.deepEqual((await store.list()).map(record => record.id), [second.id]);
+  await store.delete(first.id); await assert.rejects(store.delete('../escape'), /Invalid session/);
 });

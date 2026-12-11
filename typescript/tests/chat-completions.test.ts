@@ -10,7 +10,7 @@ import { SessionStore } from '../src/node/sessions.js';
 import { loadHarness } from '../src/node/startup.js';
 import { explainError } from '../src/error-messages.js';
 import { fixture } from './browser-fixture.js';
-import { collect, request, sse } from './cloud.test.js';
+import { FOREIGN, collect, request, sse } from './cloud.test.js';
 import type { FetchLike } from '../src/ollama.js';
 
 type Init = Parameters<FetchLike>[1];
@@ -122,11 +122,16 @@ test('openrouter: finish reasons, broken calls, stream failures and HTTP errors 
   assert.match(explainError('Could not connect to openrouter. Check')!.message, /could not be reached/);
   const controller = new AbortController(); controller.abort();
   await assert.rejects(new ChatCompletionsAdapter('openrouter', async () => { throw new Error('aborted'); }, 'key').describe('a/b', controller.signal), /stopped by the user/);
-  // Messages that do not belong to this provider's native history are refused, never guessed.
+  // A tool result with no call to match is refused, never guessed.
   const adapter = new ChatCompletionsAdapter('openrouter', fetch, 'key'), base = request('openrouter').messages;
-  assert.throws(() => adapter.prepare({ ...request('openrouter'), messages: [...base, { role: 'assistant', content: '', continuation: { provider: 'openai', items: [] } }] }), /another provider/);
   assert.throws(() => adapter.prepare({ ...request('openrouter'), messages: [...base, { role: 'tool', content: 'x' }] }), /call ID/);
-  assert.throws(() => adapter.prepare({ ...request('openrouter'), messages: [...base, { role: 'assistant', content: '', tool_calls: [{ id: 'a', function: { name: 'pwd', arguments: {} } }] }] }), /Native tool history/);
+  // Memory written by another model: its turns become text and tool calls with fresh IDs (nine letters or digits, as Mistral requires).
+  const converted = adapter.prepare({ ...request('openrouter'), messages: FOREIGN });
+  assert.ok(!JSON.stringify(converted).includes('secret'));
+  const call = (id: string, name: string, args: string) => ({ id, type: 'function', function: { name, arguments: args } });
+  assert.deepEqual(converted.messages, [{ role: 'user', content: 'list' }, { role: 'assistant', content: 'looking', tool_calls: [call('call00001', 'pwd', '{}'), call('call00002', 'read_file', '{"path":"a"}')] },
+    { role: 'tool', tool_call_id: 'call00002', content: 'A' }, { role: 'tool', tool_call_id: 'call00001', content: '/' }, { role: 'assistant', content: 'done' },
+    { role: 'assistant', content: '', tool_calls: [call('call00003', 'pwd', '{}')] }, { role: 'tool', tool_call_id: 'call00003', content: 'x' }]);
 });
 
 test('openrouter: model list keeps tool-capable models, describe checks key and model, IDs keep the vendor', async () => {
@@ -195,7 +200,7 @@ test('groq, mistral and cerebras: own endpoint, token-limit field, headers and t
   for (const [provider, field] of [['groq', 'max_completion_tokens'], ['mistral', 'max_tokens'], ['cerebras', 'max_completion_tokens']] as const) {
     const body = make(provider, []).prepare(request(provider));
     assert.deepEqual(Object.keys(body), ['model', 'messages', 'stream', field, 'tools']); assert.equal(body[field], 2048);
-    assert.throws(() => make(provider, []).prepare({ ...request(provider), messages: [{ role: 'assistant', content: '', continuation: { provider: 'openrouter', items: [] } }] }), /another provider/);
+    assert.deepEqual(make(provider, []).prepare({ ...request(provider), messages: [{ role: 'assistant', content: 'from OpenRouter', continuation: { provider: 'openrouter', items: [{ secret: 1 }] } }] }).messages, [{ role: 'assistant', content: 'from OpenRouter' }]);
   }
   const groq = make('groq', [{ id: 'openai/gpt-oss-20b' }, { id: 'whisper-large-v3' }, { id: 'meta/llama-guard-4' }, { id: 'old-model', active: false }, { id: 'canopylabs/orpheus-tts' }]);
   assert.deepEqual(await groq.listModels(), [{ id: 'openai/gpt-oss-20b', label: 'openai/gpt-oss-20b' }]);

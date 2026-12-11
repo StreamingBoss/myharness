@@ -47,7 +47,7 @@ export function createHarnessServer(harness: NodeHarness, options: { projectRoot
       const origin = request.headers.origin;
       if (origin && allowed.has(origin)) {
         response.setHeader('Access-Control-Allow-Origin', origin); response.setHeader('Vary', 'Origin');
-        response.setHeader('Access-Control-Allow-Headers', 'Content-Type'); response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
+        response.setHeader('Access-Control-Allow-Headers', 'Content-Type'); response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
       }
       if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
       const url = new URL(request.url!, 'http://localhost'), route = url.pathname;
@@ -79,12 +79,14 @@ export function createHarnessServer(harness: NodeHarness, options: { projectRoot
       }
       if (request.method === 'POST' && route === '/sessions/replay') { send(response, 200, await harness.replayPlan(replayRequest(await body(request)).source)); return; }
       if (request.method === 'POST' && route === '/sessions/continue') { const { source, step } = replayRequest(await body(request)); send(response, 200, await harness.continueSession(source, step)); return; }
-      const match = route.match(/^\/sessions\/([^/]+)(?:\/(activate|export))?$/);
+      const match = route.match(/^\/sessions\/([^/]+)(?:\/(activate|export|rename))?$/);
       if (match) {
         const id = decodeURIComponent(match[1]!);
         if (request.method === 'POST' && match[2] === 'activate') { send(response, 200, await harness.activateSession(id)); return; }
+        if (request.method === 'POST' && match[2] === 'rename') { send(response, 200, { session: await harness.renameSession(id, (await body(request)).name), sessions: (await harness.listSessions()).map(sessionSummary) }); return; }
+        if (request.method === 'DELETE' && !match[2]) { send(response, 200, { session: await harness.deleteSession(id), sessions: (await harness.listSessions()).map(sessionSummary) }); return; }
         if (request.method === 'PATCH' && !match[2]) { send(response, 200, await harness.patchSession(id, await body(request))); return; }
-        if (request.method === 'GET') {
+        if (request.method === 'GET' && match[2] !== 'rename') {
           const record = await harness.getSession(id);
           if (match[2] === 'export') response.setHeader('Content-Disposition', `attachment; filename="${record.name.slice(0, 60).replace(/["\r\n]/g, '_') || 'session'}.json"`);
           send(response, 200, record); return;
@@ -116,6 +118,7 @@ export function createHarnessServer(harness: NodeHarness, options: { projectRoot
         const value = await body(request);
         send(response, 200, await harness.tokenize(value.event_index as number, typeof value.session_id === 'string' ? value.session_id : undefined)); return;
       }
+      if (request.method === 'POST' && route === '/chat/preview') { send(response, 200, { changes: harness.previewTurn(action(await body(request), false)) }); return; }
       if (request.method === 'POST' && route === '/explore') { const value = await body(request); send(response, 200, await harness.explore(action(value, false), value.describe_model !== false)); return; }
       if (request.method === 'POST' && route === '/project') {
         const value = await body(request);

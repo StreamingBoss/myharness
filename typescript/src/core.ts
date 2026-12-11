@@ -100,6 +100,8 @@ export interface TurnHost {
   stopReason?(): string;
   stoppedToolResult?(): string;
   modelProvider?(): string | undefined;
+  /** The provider a request goes to, recorded with it. Unlike `modelProvider`, always named: a model reached without a selected provider is Ollama's. */
+  requestProvider?(): string;
   maxOutputTokens?(): number | undefined;
   streamModel?(payload: ModelRequest): AsyncIterable<ModelEvent>;
   prepareModel?(payload: ModelRequest): Record<string, unknown> | undefined;
@@ -151,6 +153,11 @@ function rejectedResult(problem: string | undefined, proposer: string): ToolResu
     failure: failureDetails(`The model proposed an invalid tool call: ${problem}.`, 'model', proposer, 'The model was given this error as the tool result and can correct the call in its next round.') };
 }
 const MARKER = "@@HIGHLIGHT@@";
+/** A memory message as Ollama (and the scripted models) receive it: without the native items another provider returned with it. */
+export function wireMessage(message: ChatMessage): ChatMessage {
+  const { continuation: _continuation, provider_parts: _parts, ...rest } = message;
+  return rest;
+}
 
 export class HarnessCore {
   constructor(private readonly host: TurnHost) {}
@@ -209,13 +216,15 @@ export class HarnessCore {
       };
       const shown = {
         ...payload,
-        messages: payload.messages.map((message) => message === turn.userMessage ? MARKER : message),
+        messages: payload.messages.map((message) => message === turn.userMessage ? MARKER : wireMessage(message)),
       };
       const prefix = this.host.setPreviousRequest
         ? prefixReuse(this.host.previousRequest?.(), payload, (messages, tools) => this.host.estimateTokens([], messages, tools), turn.useMemory)
         : undefined;
       this.host.setPreviousRequest?.(payload);
       yield this.emit({
+        // Each request records the model and provider it went to: they can change in the middle of a session.
+        model: payload.model, ...(this.host.requestProvider ? { provider: this.host.requestProvider() } : {}),
         ...this.host.requestMetadata?.(payload), ...(prefix ? { prefix, prefix_text: prefixText(prefix) } : {}),
         // A snapshot: the Request view must keep showing exactly what was sent, however memory changes later.
         ...(payload.provider ? { model_request: structuredClone(payload) } : {}),

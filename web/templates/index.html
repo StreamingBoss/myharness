@@ -13,10 +13,10 @@
 <body>
 
 <header id="app-header">
-  <div class="brand" translate="no">MyHarness <span>·</span> lab</div>
+  <div class="brand" translate="no">MyHarness <span>·</span> lab <small id="harness-version" title="Harness version. It changes with every published update."></small></div>
   <span class="chip" id="model-chip" title="The model this session sends requests to."><span class="dot"></span><span id="model-name"></span></span>
   <div class="header-actions">
-    <button id="sessions-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="sessions-panel" title="Open the list of saved sessions: load one to continue it, start a new one, rename, export or import.">Session: <strong id="session-title">…</strong> ▾</button>
+    <button id="sessions-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="sessions-panel" title="Open the list of saved sessions: load one to continue it, start a new one, rename, delete, export or import.">Session: <strong id="session-title">…</strong> ▾</button>
     <button id="open-settings" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-drawer" title="Open the settings: model, instructions, project folder and connections.">Settings</button>
     <select id="ui-language" aria-label="Language" title="Interface language. The choice is saved in this browser. Only the interface is translated: what the harness sends to the model, and what the model answers, are unchanged."></select>
     <button id="theme-toggle" type="button" title="Switch between the light and dark theme. Without a choice, the theme follows your system setting. Display preference only, stored in this browser."></button>
@@ -31,7 +31,7 @@
 
 <div id="sessions-panel" class="popover" role="dialog" aria-label="Sessions" hidden>
   <h2>Sessions in this browser <button id="close-sessions" type="button" title="Close the sessions list without changing anything.">Close</button></h2>
-  <div id="session-bar" title="Sessions are saved locally after each event. They retain the transcript, model memory, selected tools, approval choice and frozen prompt, agent and skills. Export contains the session but never project files. Display preferences stay in this browser.">
+  <div id="session-bar" title="Sessions are saved locally after each event. They retain the transcript, model memory, selected tools, approval choice, and the system prompt, agent and skill texts in use. Export contains the session but never project files. Display preferences stay in this browser.">
     <fieldset id="load-mode" title="What Load does. Play step by step shows a session's recorded events one at a time and never calls a model. Continue opens the session so you can keep going with a model.">
       <legend>Load sessions as</legend>
       <label><input type="radio" name="load-mode" value="play" checked> Play step by step</label>
@@ -40,7 +40,7 @@
     <label for="session-select">Sessions</label>
     <div class="session-pick"><select id="session-select" title="Choose a saved conversation. Use Load session to restore its transcript, memory, tools and instruction snapshots."></select><button id="load-session" title="Open the selected session in the mode chosen above. Wait for the current turn to finish before switching sessions.">Load session</button></div>
     <div class="session-actions">
-      <button id="new-session" title="Create and activate an empty conversation. Other saved sessions remain available.">New Session</button><button id="rename-session" title="Change the name of the active saved session; its conversation and memory stay the same.">Rename</button>
+      <button id="new-session" title="Create and activate an empty conversation. Other saved sessions remain available.">New Session</button><button id="rename-session" title="Change the name of the session selected in the list; its conversation and memory stay the same.">Rename</button><button id="delete-session" title="Delete the session selected in the list. This cannot be undone: export it first to keep a copy.">Delete</button>
       <button id="export-session" title="Download the active session as JSON, including transcript, memory, instruction snapshots and the project workspace path.">Export session</button>
       <button id="import-session-picker" type="button" title="Choose an exported session JSON file to restore its conversation, memory and project workspace path.">Import Session</button><input id="import-session" type="file" accept="application/json,.json" hidden title="Restore a session from an exported JSON file. Importing a session does not import its project files.">
     </div>
@@ -51,25 +51,31 @@
 
 <aside id="settings-drawer" class="drawer" role="dialog" aria-modal="true" aria-label="Settings" hidden>
   <h2>Settings <button id="close-settings" type="button" title="Close the settings drawer and return to the chat.">Close</button></h2>
-  <section id="settings-model" aria-label="Model and connections"></section>
+  <section id="settings-model" aria-label="Model"></section>
   <div id="settings-bar">
-    <h3>Instructions and project</h3>
-  <span class="setting" title="Choose the base system instructions sent with every model request. The selection freezes after the first message; reset memory or start a new conversation to change it.">
-    <label for="prompt" class="help">System prompt:</label>
-    <select id="prompt" title="Choose the base system instructions sent with every model request. The selection freezes after the first message; reset memory or start a new conversation to change it."></select>
-  </span>
-  <span class="setting" title="Choose additional persona instructions and its suggested tools. The selection freezes after the first message; reset memory or start a new conversation to change it.">
-    <label for="agent" class="help">Agent:</label>
-    <select id="agent" title="Choose additional persona instructions and its suggested tools. The selection freezes after the first message; reset memory or start a new conversation to change it."></select>
-  </span>
-  <span id="lock-note" hidden title="Chosen at the start of the conversation. Unlocks with Clear conversation or Reset memory.">locked</span>
-  <span class="setting" title="Workspace folder used by file tools and project instructions. File paths are confined to this folder; shell commands run with your account permissions. Use Set to apply.">
-    <label for="project" class="help">Project folder:</label>
-    <input id="project" type="text" spellcheck="false" title="Workspace folder used by file tools and project instructions. File paths are confined to this folder; shell commands run with your account permissions. Use Set to apply.">
-  </span>
-  <button id="browse" title="Pick the project folder by browsing the folders on this machine.">Browse…</button>
-  <button id="set-project" title="Use the path typed in the field as the project folder.">Set</button>
-  <span id="project-error"></span>
+    <section id="settings-project" class="settings-group" aria-labelledby="settings-project-title">
+      <h3 id="settings-project-title">Project folder</h3>
+      <span class="setting" title="Workspace folder used by file tools and project instructions. File paths are confined to this folder; shell commands run with your account permissions. Use Set to apply.">
+        <label for="project" class="visually-hidden">Project folder:</label>
+        <input id="project" type="text" spellcheck="false" title="Workspace folder used by file tools and project instructions. File paths are confined to this folder; shell commands run with your account permissions. Use Set to apply.">
+      </span>
+      <div class="settings-actions">
+        <button id="browse" title="Pick the project folder by browsing the folders on this machine.">Browse…</button>
+        <button id="set-project" title="Use the path typed in the field as the project folder.">Set</button>
+      </div>
+      <span id="project-error"></span>
+    </section>
+    <section id="settings-conversation" class="settings-group" aria-labelledby="settings-conversation-title">
+      <h3 id="settings-conversation-title">Conversation</h3>
+      <span class="setting" title="Choose the base system instructions sent with every model request. You can change it during a conversation: your next message records the change.">
+        <label for="prompt" class="help">System prompt:</label>
+        <select id="prompt" title="Choose the base system instructions sent with every model request. You can change it during a conversation: your next message records the change."></select>
+      </span>
+      <span class="setting" title="Choose additional persona instructions and its suggested tools. You can change it during a conversation: your next message records the change.">
+        <label for="agent" class="help">Agent:</label>
+        <select id="agent" title="Choose additional persona instructions and its suggested tools. You can change it during a conversation: your next message records the change."></select>
+      </span>
+    </section>
   </div>
 </aside>
 
@@ -113,8 +119,8 @@
         <input id="hide-thinking" type="checkbox" hidden title="Hide thinking in the chat, including earlier thinking. Kept for compatibility; use the Show thinking switch.">
       </div>
       <div class="buttons">
-        <button id="reset" title="Empty the harness memory: the model forgets the conversation, but the chat stays visible. Also unlocks the system prompt and agent.">Reset memory</button>
-        <button id="clear" class="danger" title="Start over: empty the memory and all three panels, and unlock the system prompt and agent.">Clear conversation</button>
+        <button id="reset" title="Empty the harness memory: the model forgets the conversation, but the chat stays visible.">Reset memory</button>
+        <button id="clear" class="danger" title="Start over: empty the memory and all three panels.">Clear conversation</button>
         <span class="spacer"></span>
         <button id="compact" title="Ask the model to summarize older messages (under 300 words), retaining at least the last 4 messages and complete tool-call batches. Costs a model request; the request and summary appear in Internals. Memory changes only if the summary succeeds and saves space.">Compact</button>
         <button id="send" class="primary" title="Send your message and run one backend turn, including any requested tool calls and approval waits. While the model is still answering, Send queues the message: it is sent when the current turn ends. Stop holds queued messages back in the message box.">Send</button>
@@ -123,7 +129,11 @@
     </div>
     <div id="confirm-clear" class="confirm" role="alertdialog" aria-label="Clear conversation" hidden>
       <span data-i18n-html><strong>Clear this conversation?</strong> Its messages are removed from memory and from the screen. This cannot be undone.</span>
-      <span class="buttons"><button id="clear-cancel" type="button" title="Keep the conversation and close this question.">Cancel</button><button id="clear-yes" class="danger" type="button" title="Empty the memory and all panels, and unlock the system prompt and agent.">Clear</button></span>
+      <span class="buttons"><button id="clear-cancel" type="button" title="Keep the conversation and close this question.">Cancel</button><button id="clear-yes" class="danger" type="button" title="Empty the memory and all panels.">Clear</button></span>
+    </div>
+    <div id="confirm-setup" class="confirm" role="alertdialog" aria-labelledby="setup-title" hidden>
+      <div><strong id="setup-title">The setup changed since your last message:</strong><ul id="setup-changes"></ul></div>
+      <span class="buttons"><button id="setup-cancel" type="button" title="Keep the message in the box without sending it.">Cancel</button><button id="setup-send" class="primary" type="button" title="Send the message with the new setup. The change is recorded in the session and shown in the chat.">Send anyway</button></span>
     </div>
   </div>
   <details id="active-tools">

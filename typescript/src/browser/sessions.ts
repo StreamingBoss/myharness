@@ -14,6 +14,12 @@ export class BrowserSessions extends SessionStore {
     this.pending = this.pending.then(persist, persist);
     return this.pending;
   }
+  /** Runs after the saves already queued, so a late save cannot bring the session back. */
+  override async delete(id: string): Promise<void> {
+    const remove = () => this.storage.delete('sessions', id);
+    this.pending = this.pending.then(remove, remove);
+    return this.pending;
+  }
   override async load(id: string): Promise<SessionRecord> { return this.validate(await this.storage.get('sessions', id)); }
   override async list(): Promise<SessionRecord[]> {
     const records = (await this.storage.all<unknown>('sessions')).flatMap(value => {

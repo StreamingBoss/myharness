@@ -58,9 +58,12 @@ test('catalog loading, system ordering, frozen snapshots, manual skills and expl
   assert.match(model.requests[0]!.messages[0]!.content, /Product rules\n\nProject persona\n\n# Project instructions/);
   assert.match(model.requests[0]!.messages.at(-1)!.content, /project skill/);
   await writeFile(path.join(root, 'prompts/product.md'), 'Edited product');
-  await collect(harness.submit(turn({ agent: 'plain', prompt: '', tools: ['use_skill'] })));
-  assert.match(model.requests[1]!.messages[0]!.content, /Product rules/);
-  const explore = await harness.explore(turn({ tools: ['use_skill'] })); assert.equal(explore.system_prompt, 'Product rules'); assert.equal(explore.skills_listed, true); assert.match(String(explore.final), /your next message/);
+  // The prompt and agent can change in the middle of a conversation: the change is recorded before the message, with the text it replaces.
+  const changed = (await collect(harness.submit(turn({ agent: 'plain', prompt: '', tools: ['use_skill'] })))).find(event => event.type === 'setup_changed')!;
+  assert.deepEqual(changed.changes, [{ what: 'prompt', from: 'product', to: '', from_text: 'Product rules', to_text: '' }, { what: 'agent', from: 'coder', to: 'plain', from_value: harness.activeSessionRecord().events.length ? (changed.changes as { from_value: unknown }[])[1]!.from_value : null, to_value: (changed.changes as { to_value: unknown }[])[1]!.to_value }]);
+  assert.match(model.requests[1]!.messages[0]!.content, /^Plain persona/); assert.doesNotMatch(model.requests[1]!.messages[0]!.content, /Product rules/);
+  assert.deepEqual(harness.activeSessionRecord().snapshots.prompt, { name: '', text: '' });
+  const explore = await harness.explore(turn({ prompt: 'product', tools: ['use_skill'] })); assert.equal(explore.system_prompt, 'Edited product'); assert.equal(explore.skills_listed, true); assert.match(String(explore.final), /your next message/);
   const bare = await harness.explore(turn({ tools: [] })); assert.equal(bare.skills_listed, false); assert.deepEqual(bare.skills, []); assert.equal(bare.skills_section, '');
   assert.match((await harness.runTool('use_skill', { name: 'basic' }, ['use_skill']) as { text: string }).text, /project skill/);
   assert.match((await harness.runTool('use_skill', { name: 'missing' }, ['use_skill']) as { text: string }).text, /there is no skill/);
@@ -149,6 +152,34 @@ test('command timeout kills children and Stop interrupts a process group', async
   const events = harness.submit(turn({ tools: ['run_command'], askApproval: false })); await events.next(); await events.next();
   const next = events.next(); setImmediate(() => harness.stop());
   assert.match(String((await next).value!.status), /stopped by the user/); await events.return(undefined);
+});
+
+test('any saved session can be renamed or deleted, and each request records its model and provider', async t => {
+  const { harness, sessions, model } = await fixture(t, { settingsFile: undefined });
+  const events = await collect(harness.submit(turn())), request = events.find(event => event.type === 'request')!;
+  assert.equal(request.model, harness.state.model); assert.equal(request.provider, 'ollama');
+  const first = harness.activeSessionRecord(); assert.equal(first.events.find(event => event.type === 'request')!.model, harness.state.model);
+  const second = await harness.newSession('second');
+  // Renaming a session that is not open keeps the open one as the latest saved, which startup restores.
+  assert.equal((await harness.renameSession(first.id, ' second ')).id, second.id);
+  assert.equal((await harness.getSession(first.id)).name, 'second (2)'); assert.equal((await harness.listSessions())[0]!.id, second.id);
+  assert.equal((await harness.renameSession(second.id, 'open')).name, 'open');
+  for (const name of [4, ' ']) await assert.rejects(harness.renameSession(first.id, name), /Enter a session name/);
+  await assert.rejects(harness.renameSession('missing', 'x'), /not found/);
+  const child = sessions.create({ model: 'qwen3:8b', context_length: 1000, workspace: first.workspace }, 'child'); child.parent_session_id = first.id; await sessions.save(child);
+  await assert.rejects(harness.renameSession(child.id, 'x'), /master session/); await assert.rejects(harness.deleteSession(child.id), /master session/);
+  // Deleting a session that is not open removes it with its child agent sessions; the open session stays.
+  assert.equal((await harness.deleteSession(first.id)).id, second.id);
+  assert.deepEqual((await harness.listSessions()).map(record => record.id), [second.id]);
+  await assert.rejects(harness.deleteSession(first.id), /not found/);
+  // Deleting the open session opens the latest remaining one, or a new empty one when none is left.
+  const third = await harness.newSession('third');
+  assert.equal((await harness.deleteSession(third.id)).id, second.id); assert.equal(harness.activeSessionRecord().id, second.id);
+  const empty = await harness.deleteSession(second.id); assert.equal(empty.name, 'New session'); assert.deepEqual((await harness.listSessions()).map(record => record.id), [empty.id]);
+  model.turns = [reply()]; const running = harness.submit(turn()); await running.next();
+  await assert.rejects(harness.deleteSession(empty.id), /Wait for the running turn before deleting a session/); await collect(running);
+  const ephemeral = new NodeHarness({ workspace: first.workspace, model: 'x', contextLength: 1000, ollama: model });
+  await assert.rejects(ephemeral.deleteSession(ephemeral.activeSessionRecord().id), /not configured/);
 });
 
 test('session import/export, naming, settings, workspace switch, snapshots and interrupted recovery', async t => {

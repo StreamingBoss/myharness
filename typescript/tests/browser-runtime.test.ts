@@ -12,6 +12,7 @@ import { OllamaAdapter } from '../src/ollama.js';
 import type { ModelPort } from '../src/harness.js';
 import type { ChatMessage, ModelRequest } from '../src/core.js';
 import { TOOLS } from '../src/tools.js';
+import { DEFAULT_AGENT, DEFAULT_PROMPT } from '../src/harness.js';
 
 const library = { agents: { coder: 'tools: read_file,write_file,bad\n---\nExplain edits', plain: 'Plain agent' }, prompts: { teaching: 'Show the harness work.' }, skills: { basic: '---\nname: basic\ndescription: examples\n---\nRead before editing.' } };
 const action = { message: 'List files', useMemory: true, tools: TOOLS.map(tool => tool.function.name), askApproval: true, agent: '', prompt: '' };
@@ -35,15 +36,35 @@ test('browser backend runs without UI, preserves setup snapshots, stores session
   assert.match(String(events.find(event => event.type === 'response')!.content), /Show the harness work/);
   assert.equal(backend.activeSessionRecord().settings.tools.includes('run_command'), false);
   const frozen = backend.activeSessionRecord(); library.prompts.teaching = 'Changed';
-  assert.equal((await backend.explore(action)).system_prompt, 'Show the harness work.'); library.prompts.teaching = 'Show the harness work.';
+  // The session keeps the prompt text it was sent with, even after the file changes.
+  assert.equal((await backend.explore({ ...action, agent: 'coder', prompt: 'teaching' })).system_prompt, 'Show the harness work.'); library.prompts.teaching = 'Show the harness work.';
   assert.equal(frozen.snapshots.agent!.name, 'coder'); assert.ok(frozen.snapshots.skills!.basic);
-  for await (const event of backend.submit({ ...action, message: 'Write note.txt: hello' })) if (event.type === 'approval') await backend.approve(String(event.id), true);
+  for await (const event of backend.submit({ ...action, message: 'Write note.txt: hello', agent: 'coder', prompt: 'teaching' })) if (event.type === 'approval') await backend.approve(String(event.id), true);
   assert.equal((await backend.exportProject()).files['note.txt'], 'hello\n');
   const resumed = await BrowserHarness.open(options); assert.equal(resumed.inspect().memory.at(-1)!.role, 'assistant'); assert.equal((await resumed.exportProject()).files['note.txt'], 'hello\n');
   const exported = resumed.activeSessionRecord(), imported = await resumed.importSession(exported); assert.notEqual(imported.id, exported.id);
   await resumed.activateSession(imported.id); await resumed.patchSession(imported.id, { name: 'renamed' }); assert.equal((await resumed.getSession(imported.id)).name, 'renamed');
   await resumed.reset(); assert.equal(resumed.inspect().memory.length, 0); assert.ok(resumed.activeSessionRecord().events.length);
   await storage.put('sessions', 'corrupt', {}); assert.equal((await new BrowserSessions(storage).list()).length, 2);
+});
+
+test('new conversations start with the default system prompt only when it is in the catalog and fits the working context', async t => {
+  const { backend } = await browserFixture(t);
+  assert.equal((await backend.bootstrap()).default_prompt, '');
+  library.prompts = { ...library.prompts, [DEFAULT_PROMPT]: 'Be helpful.' } as typeof library.prompts;
+  assert.equal((await backend.bootstrap()).default_prompt, DEFAULT_PROMPT);
+  (library.prompts as Record<string, string>)[DEFAULT_PROMPT] = 'x'.repeat(4 * 8192);
+  const state = await backend.bootstrap(); assert.equal(state.default_prompt, '');
+  assert.deepEqual((state.prompts as { name: string; fits: boolean }[]).find(prompt => prompt.name === DEFAULT_PROMPT)?.fits, false);
+  library.prompts = { teaching: 'Show the harness work.' };
+});
+
+test('new conversations start with the default agent only when the catalog has it', async t => {
+  const { backend } = await browserFixture(t);
+  assert.equal((await backend.bootstrap()).default_agent, '');
+  (library.agents as Record<string, string>)[DEFAULT_AGENT] = 'Speak like a pirate.';
+  try { assert.equal((await backend.bootstrap()).default_agent, DEFAULT_AGENT); }
+  finally { delete (library.agents as Record<string, string>)[DEFAULT_AGENT]; }
 });
 
 test('browser approvals deny, time out, stop and reject conflicts independently of UI', async t => {

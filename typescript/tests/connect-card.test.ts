@@ -5,7 +5,7 @@ import { BackendError } from '../src/harness.js';
 import { failureDetails } from '../src/failure.js';
 
 class Element {
-  value = ''; textContent = ''; hidden = false; disabled = false; children: Element[] = [];
+  value = ''; textContent = ''; title = ''; hidden = false; disabled = false; children: Element[] = [];
   readonly attributes = new Map<string, string>();
   private readonly listeners = new Map<string, () => unknown>();
   addEventListener(type: string, listener: () => unknown) { this.listeners.set(type, listener); }
@@ -15,14 +15,14 @@ class Element {
 }
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
 
-function fixture() {
+function fixture(budgets?: () => { contextLength: number; maxOutputTokens: number }) {
   const elements = new Map<string, Element>();
   const get = (id: string) => { let element = elements.get(id); if (!element) elements.set(id, element = new Element()); return element; };
   get('connect-ollama-url').value = 'http://localhost:11434'; get('connect-provider').value = 'gemini';
   const calls: { action: string; payload: Record<string, unknown> | undefined }[] = [], rendered: Record<string, unknown>[] = [];
   const replies: Record<string, (payload: Record<string, unknown> | undefined) => unknown> = { bootstrap: () => ({ model_connected: true }), configureModel: () => ({ ok: true }) };
   const client = { async call(action: string, payload?: Record<string, unknown>) { calls.push({ action, payload }); return replies[action]!(payload); } };
-  const card = mountConnectCard({ getElementById: get, createElement: () => new Element() } as unknown as Document, { client, origin: 'https://site.test', render: state => rendered.push(state) });
+  const card = mountConnectCard({ getElementById: get, createElement: () => new Element() } as unknown as Document, { client, origin: 'https://site.test', render: state => rendered.push(state), ...(budgets ? { budgets } : {}) });
   const click = async (id: string) => { get(id).emit('click'); await settle(); };
   return { get, calls, rendered, replies, card, click };
 }
@@ -42,6 +42,30 @@ test('the card follows the backend model_connected flag and can be dismissed for
   f.card.update({ model_connected: false, ready: true, provider: 'ollama' }); await f.click('connect-dismiss'); assert.equal(f.get('connect-card').hidden, true);
   f.card.update({ model_connected: false, ready: true, provider: 'ollama' }); assert.equal(f.get('connect-card').hidden, true);
   assert.deepEqual(f.calls, []);
+});
+
+test('Settings reopens the card with a model connected; a connection sends the token budgets, Cancel hides it again', async () => {
+  const f = fixture(() => ({ contextLength: 4096, maxOutputTokens: 512 }));
+  f.card.update({ model_connected: true, provider: 'gemini', ollama_url: 'http://saved:11434' });
+  assert.equal(f.get('connect-card').hidden, true); assert.equal(f.get('connect-ollama-url').value, 'http://saved:11434');
+  await f.click('connect-choose-key'); f.get('connect-status').textContent = 'stale';
+  f.card.open();
+  assert.equal(f.get('connect-card').hidden, false); assert.equal(f.get('connect-key').hidden, true); assert.equal(f.get('connect-ollama').hidden, true);
+  assert.equal(f.get('connect-choose-key').attributes.get('aria-pressed'), 'false'); assert.equal(f.get('connect-status').textContent, '');
+  assert.equal(f.get('connect-dismiss').textContent, 'Cancel'); assert.match(f.get('connect-dismiss').title, /without changing the model/);
+  f.card.update({ model_connected: true }); assert.equal(f.get('connect-card').hidden, false);
+  await f.click('connect-choose-key'); f.get('connect-api-key').value = 'PRIVATE'; f.replies.listModels = () => [{ id: 'm', label: 'M' }];
+  await f.click('connect-list'); assert.deepEqual(f.calls.at(-1), { action: 'listModels', payload: { provider: 'gemini', apiKey: 'PRIVATE' } });
+  await f.click('connect-go');
+  assert.deepEqual(f.calls.at(-2), { action: 'configureModel', payload: { provider: 'gemini', model: 'm', apiKey: 'PRIVATE', contextLength: 4096, maxOutputTokens: 512 } });
+  f.card.update(f.rendered.at(-1)!); assert.equal(f.get('connect-card').hidden, true);
+  // Ollama ignores the budgets: it reads the context length from the model. A remembered address fills the field.
+  f.card.open(); f.replies.listModels = () => [{ id: 'q', label: 'q' }];
+  await f.click('connect-choose-ollama'); assert.deepEqual(f.calls.at(-1), { action: 'listModels', payload: { provider: 'ollama', url: 'http://saved:11434' } });
+  f.get('connect-ollama-url').value = 'http://typed:11434'; f.card.update({ model_connected: true, ollama_url: 'http://saved:11434' }); assert.equal(f.get('connect-ollama-url').value, 'http://typed:11434');
+  await f.click('connect-go'); assert.deepEqual(f.calls.at(-2), { action: 'configureModel', payload: { provider: 'ollama', url: 'http://typed:11434', model: 'q' } });
+  f.card.open(); await f.click('connect-dismiss'); assert.equal(f.get('connect-card').hidden, true);
+  f.card.update({ model_connected: true }); assert.equal(f.get('connect-card').hidden, true);
 });
 
 test('a saved cloud session without its key asks for the key again, once', () => {

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { copyRecordedSessions } from './recorded-sessions.mjs';
 
 const output = path.resolve('dist/browser');
+const { version } = JSON.parse(await readFile('package.json', 'utf8'));
 // Start clean so pages retired from the distribution are never shipped from an older build.
 await rm(output, { recursive: true, force: true }); await mkdir(output, { recursive: true });
 // The esbuild manifest names absolute local paths, so it is written next to the served folder, not in it.
@@ -28,6 +29,8 @@ if (!html.includes('src="/static/') || !html.includes('href="/static/')) throw n
 html = html.replaceAll('src="/static/', 'src="./static/').replaceAll('href="/static/', 'href="./static/');
 html = replaceOnce(html, 'src="/error-messages.js"', 'src="./error-messages.js"');
 html = replaceOnce(html, '<script src="./static/app.js" defer></script>', '<script type="module">\nimport { mountBrowser } from "./browser-ui.js";\nwindow.MYHARNESS_READY = mountBrowser().catch(error => { document.body.prepend(Object.assign(document.createElement("p"), { textContent: MyHarnessI18n.t("Browser backend unavailable:") + " " + MyHarnessErrors.failureText(error, error.message, MyHarnessI18n) })); throw error; });\n</script>\n<script src="./static/app.js" defer></script>');
+// Each file address carries the version, so a browser that kept an older copy fetches the new file after an update.
+html = html.replace(/(src|href)="(\.\/[^"?]+\.(?:js|css))"/g, `$1="$2?v=${version}"`).replace('from "./browser-ui.js"', `from "./browser-ui.js?v=${version}"`);
 await writeFile(path.join(output, 'index.html'), html);
 await writeFile(path.join(output, 'headless.html'), '<!doctype html><meta charset="utf-8"><title>Headless browser backend</title><script type="module">import { WorkerClient } from "./browser-backend.js"; const url = new URL("backend-worker.js", location.href); url.search = location.search; window.harness = new WorkerClient(new Worker(url, {type:"module"}));</script>');
 await cp('web/static', path.join(output, 'static'), { recursive: true });

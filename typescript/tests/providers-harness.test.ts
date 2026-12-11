@@ -70,7 +70,8 @@ test('browser configuration keeps keys in Worker memory, persists provider selec
   const backend = await BrowserHarness.open({ storage, library, seed: { 'README.md': 'hi' } });
   const original = backend.activeSessionRecord().id;
   await backend.configureModel({ provider: 'gemini', apiKey: 'PRIVATE' });
-  assert.notEqual(backend.activeSessionRecord().id, original); assert.equal((await backend.bootstrap()).provider, 'gemini'); assert.equal((await backend.bootstrap()).ready, true);
+  // Changing the model keeps the conversation: the session follows the new model.
+  assert.equal(backend.activeSessionRecord().id, original); assert.equal(backend.activeSessionRecord().provider, 'gemini'); assert.equal((await backend.bootstrap()).provider, 'gemini'); assert.equal((await backend.bootstrap()).ready, true);
   assert.ok(requests.every(url => !url.includes('PRIVATE'))); assert.ok(!JSON.stringify(await storage.all('sessions')).includes('PRIVATE')); assert.ok(!JSON.stringify(await storage.all('settings')).includes('PRIVATE'));
   assert.equal(backend.state.maxOutputTokens, 2048); assert.equal(backend.state.contextLength, 8192);
   const reopened = await BrowserHarness.open({ storage, library, seed: {} }); assert.equal((await reopened.bootstrap()).ready, false); assert.equal(reopened.state.provider, 'gemini');
@@ -109,15 +110,17 @@ test('Node startup/cloud configuration and HTTP use environment credentials and 
   const injected = new NodeHarness({ workspace: root, model: 'x', contextLength: 100, ollama: { async *streamChat() {} } }); await assert.rejects(injected.configureModel({ mode: 'demo' }), /injected/); injected.forgetApiKey();
 });
 
-test('model UI controller clears credentials before connecting, updates state without reload and displays failures', async () => {
-  let cleared = false, calls: string[] = [], shown: unknown, status = '', error: unknown;
-  const controls = new ModelControls({ async call(action, payload) { calls.push(action); if (error) throw error; if (action === 'configureModel') { assert.equal(cleared, true); assert.equal(payload!.apiKey, 'key'); } return { provider: 'gemini' }; } },
-    { settings: () => ({ provider: 'gemini', apiKey: 'key' }), clearKey: () => { cleared = true; }, status: value => { status = value; }, render: value => { shown = value; } });
-  await controls.connect(); assert.deepEqual(calls, ['configureModel', 'bootstrap']); assert.deepEqual(shown, { provider: 'gemini' }); assert.equal(status, '');
-  calls = []; await controls.newSession(); assert.deepEqual(calls, ['configureModelAndNewSession', 'bootstrap']); assert.equal(status, '');
-  calls = []; await controls.forget(); assert.deepEqual(calls, ['forgetApiKey', 'bootstrap']);
-  error = new Error('invalid key'); await controls.connect(); assert.equal(status, 'invalid key');
-  calls = []; await controls.newSession(); assert.equal(status, 'invalid key'); assert.deepEqual(calls, ['configureModelAndNewSession']);
+test('model UI controller starts sessions and forgets keys, updates state without reload and displays failures', async () => {
+  let calls: { action: string; payload: unknown }[] = [], shown: unknown, status = '', error: unknown;
+  const statuses: string[] = [];
+  const controls = new ModelControls({ async call(action, payload) { calls.push({ action, payload }); if (error) throw error; return { provider: 'gemini' }; } },
+    { settings: () => ({ provider: 'gemini', model: 'g', contextLength: 4096 }), status: value => { status = value; statuses.push(value); }, render: value => { shown = value; } });
+  await controls.newSession(); assert.deepEqual(calls.map(call => call.action), ['configureModelAndNewSession', 'bootstrap']);
+  assert.deepEqual(calls[0]!.payload, { provider: 'gemini', model: 'g', contextLength: 4096 }); assert.deepEqual(shown, { provider: 'gemini' }); assert.deepEqual(statuses, ['Creating session…', '']);
+  calls = []; await controls.emptySession(); assert.deepEqual(calls, [{ action: 'newSession', payload: {} }, { action: 'bootstrap', payload: undefined }]); assert.equal(status, '');
+  calls = []; await controls.forget(); assert.deepEqual(calls.map(call => call.action), ['forgetApiKey', 'bootstrap']);
+  calls = []; await controls.apply(); assert.deepEqual(calls, [{ action: 'configureModel', payload: { provider: 'gemini', model: 'g', contextLength: 4096 } }, { action: 'bootstrap', payload: undefined }]);
+  error = new Error('invalid key'); calls = []; await controls.newSession(); assert.equal(status, 'invalid key'); assert.deepEqual(calls.map(call => call.action), ['configureModelAndNewSession']);
   error = 'offline'; await controls.forget(); assert.equal(status, 'offline');
 });
 

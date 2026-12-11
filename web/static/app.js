@@ -45,7 +45,6 @@ document.body.classList.toggle("goals-off", !goalsEnabled);
 const clearBtn = document.getElementById("clear");
 const agentSelect = document.getElementById("agent");
 const promptSelect = document.getElementById("prompt");
-const lockNote = document.getElementById("lock-note");
 const projectInput = document.getElementById("project");
 const setProjectBtn = document.getElementById("set-project");
 const projectError = document.getElementById("project-error");
@@ -95,6 +94,12 @@ async function loadRecordedSessions() {
   } catch { recordedSessions = []; }
   fillSessionSelect(savedSessions, savedSelected);
 }
+// Rename and Delete act on the session selected in the list; a recorded session ships with the page and has neither.
+function updateSessionActions() {
+  const recorded = sessionSelect.value.startsWith(RECORDED);
+  for (const id of ["rename-session", "delete-session"]) document.getElementById(id).disabled = recorded;
+}
+sessionSelect.addEventListener("change", updateSessionActions);
 function fillSessionSelect(items, selected) {
   savedSessions = items; savedSelected = selected;
   sessionSelect.replaceChildren();
@@ -110,6 +115,7 @@ function fillSessionSelect(items, selected) {
     target.append(new Option(sessionName(item.name) + " — " + date + " — " + item.workspace, item.id));
   }
   sessionSelect.value = selected;
+  updateSessionActions();
   const active = items.find(item => item.id === selected);
   document.getElementById("session-title").textContent = active ? sessionName(active.name) : "…";
 }
@@ -254,6 +260,7 @@ function replaySessionEvent(event) {
   else if (event.type === "context") handleContextEvent(event);
   else if (event.type === "project_instructions") addDivider(event.changed ? t("— project instructions refreshed (changed) —") : t("— project instructions refreshed —"));
   else if (event.type === "reset") addDivider(t("— memory reset —"));
+  else if (event.type === "setup_changed") addSetupDivider(event);
   else if (event.type === "guard") renderGuardEvent(event);
   else if (event.type === "stopped") { printBlock(t("STOPPED"), formatFailure(event.failure, event.reason)); addDivider(formatFailure(event.failure, event.reason)); }
 }
@@ -379,6 +386,7 @@ async function sendMessage() {
   input.value = "";
   fitInput();
   if (turnRunning) { queuedMessages.push(text); showQueue(); return; }
+  if (!(await confirmSetupChanges(text))) return;
   let next = text;
   while (next) {
     await runTurn(next);
@@ -388,31 +396,83 @@ async function sendMessage() {
   }
 }
 
+// What the next message is sent with. The backend compares it with the previous message's setup.
+function turnSettings() {
+  return {
+    session_id: session.id,
+    use_memory: memoryCheckbox.checked,
+    ask_approval: askApprovalCheckbox.checked,
+    goals: goalsCheckbox.checked,
+    agent: agentSelect.value,
+    prompt: promptSelect.value,
+    tools: toolsCheckbox.checked ? toolCheckboxes.filter((c) => c.checked).map((c) => c.value) : [],
+  };
+}
+
+// The model, system prompt, agent, tools, skills and budgets may change in the middle of a conversation.
+// The backend lists what changed since the previous message; the user acknowledges it once, before sending.
+const confirmSetup = document.getElementById("confirm-setup");
+const setupList = document.getElementById("setup-changes");
+function setupChangeLines(changes) {
+  const name = value => value || t("none");
+  const tokens = value => value === undefined ? t("default") : Number(value);  // i18n formats numbers for the interface language
+  const lines = [];
+  for (const change of changes) {
+    if (change.what === "model") {
+      lines.push(t("Model: {from} → {to}. The whole conversation is sent again to the new model: a model keeps no memory between requests, and the prompt cache starts empty.", { from: modelLabel(change.from.provider, change.from.model), to: modelLabel(change.to.provider, change.to.model) }));
+      if (change.converted) lines.push(tn("{count} earlier answer is sent without the parts only the previous provider understands, such as its encrypted reasoning.", "{count} earlier answers are sent without the parts only the previous provider understands, such as their encrypted reasoning.", change.converted));
+    } else if (change.what === "context") {
+      if (change.from !== change.to) lines.push(t("Working context: {from} → {to} tokens.", { from: tokens(change.from), to: tokens(change.to) }));
+      if (change.from_output !== change.to_output) lines.push(t("Maximum output: {from} → {to} tokens.", { from: tokens(change.from_output), to: tokens(change.to_output) }));
+      if (change.effect === "trim") lines.push(t("The last request used {count} tokens, over 75% of the new working context: old tool output will be trimmed from memory.", { count: tokens(change.tokens) }));
+      if (change.effect === "compact") lines.push(t("The last request used {count} tokens, over 90% of the new working context: the harness will try to compact the conversation into a summary.", { count: tokens(change.tokens) }));
+    } else if (change.what === "prompt") lines.push(t("System prompt: {from} → {to}. Earlier answers followed the old instructions; contradictory instructions can confuse the model.", { from: name(change.from), to: name(change.to) }));
+    else if (change.what === "agent") lines.push(t("Agent: {from} → {to}. The new agent's instructions replace the previous ones in the system message.", { from: name(change.from), to: name(change.to) }));
+    else if (change.what === "tools") {
+      if (change.off.length) lines.push(t("Tools turned off: {names}. The model no longer receives their definitions; earlier calls stay in memory.", { names: change.off.join(", ") }));
+      if (change.on.length) lines.push(t("Tools turned on: {names}.", { names: change.on.join(", ") }));
+    } else if (change.what === "thinking") lines.push(tn("The thinking of {count} earlier answer is no longer sent: providers tie thinking to the model, system prompt and tools it was produced with.", "The thinking of {count} earlier answers is no longer sent: providers tie thinking to the model, system prompt and tools it was produced with.", change.replies));
+    else lines.push(change.to ? t("Skills turned on: the skill list and the use_skill tool are sent again.") : t("Skills turned off: the skill list and the use_skill tool are no longer sent."));
+  }
+  return lines;
+}
+// The change applies to the message it was sent with, so its lines go just before that message.
+function addSetupDivider(event, message) {
+  for (const line of setupChangeLines(event.changes || [])) {
+    addDivider("— " + line + " —");
+    if (message) message.before(messagesEl.lastElementChild);
+  }
+}
+async function confirmSetupChanges(text) {
+  if (!memoryCheckbox.checked) return true;
+  let changes = [];
+  try { changes = (await postJson("/chat/preview", turnSettings())).changes; }
+  catch { return true; }  // the message itself reports any backend problem
+  if (!changes.length) return true;
+  setupList.replaceChildren(...setupChangeLines(changes).map(line => { const item = document.createElement("li"); item.textContent = line; return item; }));
+  confirmSetup.hidden = false;
+  document.getElementById("setup-send").focus();
+  const answer = await new Promise(resolve => {
+    document.getElementById("setup-send").onclick = () => resolve(true);
+    document.getElementById("setup-cancel").onclick = () => resolve(false);
+  });
+  confirmSetup.hidden = true;
+  if (!answer) { input.value = text; fitInput(); input.focus(); }
+  return answer;
+}
+
 async function runTurn(text) {
   turnRunning = true;
   stopRequested = false;
-  // with memory on, this message starts (or continues) a conversation: lock its setup
-  if (memoryCheckbox.checked) conversationLocked = true;
   setControlsDisabled(true);
 
-  renderChatBubble("user", text);
+  const userBubble = renderChatBubble("user", text);
 
   try {
     const resp = await backendFetch(api("/chat"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        session_id: session.id,
-        message: text,
-        use_memory: memoryCheckbox.checked,
-        ask_approval: askApprovalCheckbox.checked,
-        goals: goalsCheckbox.checked,
-        agent: agentSelect.value,
-        prompt: promptSelect.value,
-        tools: toolsCheckbox.checked
-          ? toolCheckboxes.filter((c) => c.checked).map((c) => c.value)
-          : [],
-      }),
+      body: JSON.stringify({ ...turnSettings(), message: text }),
     });
 
     if (!resp.ok) throw responseError(await resp.json());
@@ -448,6 +508,8 @@ async function runTurn(text) {
         } else if (event.type === "request") {
           printModelRequest(event, false);
           memoryEl.textContent = event.memory;
+        } else if (event.type === "setup_changed") {
+          addSetupDivider(event, userBubble);
         } else if (event.type === "skill") {
           addDivider(t("— skill loaded: {name} —", { name: event.name }));
         } else if (event.type === "thinking") {
@@ -615,7 +677,7 @@ const EXPLORE_NOTES = {
   memory: t("The messages the harness keeps and re-sends with every request. The model keeps nothing itself. Tool calls and results are stored too; the system message is not. The model's thinking is kept only while a tool loop runs (Ollama) and is dropped when the turn ends."),
   system: t("The library prompt chosen at the top. It's the first part of the system message, at the very start of every request."),
   agent: t("The agent's instructions, added after the system prompt in the same system message. Its tools line presets the tool checkboxes."),
-  project: t("AGENTS.md from the project folder root, added after the agent and before the skills. Read again for every model call: edits and project-folder changes apply immediately, even while the agent and system prompt are locked. Only AGENTS.md is used."),
+  project: t("AGENTS.md from the project folder root, added after the agent and before the skills. Read again for every model call: edits and project-folder changes apply immediately, even in the middle of a conversation. Only AGENTS.md is used."),
   mcp: t("MCP servers from the backend's configuration file. The harness connects to each, detects its protocol era (modern 2026-07-28 or a legacy initialize handshake), and turns what it reports into tools, instructions, resources and prompts. Use a prompt by typing /mcp__server__prompt followed by its arguments. The wire log shows the JSON-RPC messages."),
   tools: t("The checked tools, exactly as the harness sends them: a separate 'tools' field of the request, next to 'messages'. The model's template then turns them into text inside the system part; see 'final prompt'."),
   skills: t("Green = text present in the harness context: names/descriptions in the system message, instruction lines in retained messages or the active turn. Updates as skills load via use_skill, /name or read_file; clears when that text leaves memory. Ollama may truncate overflowing requests without reporting which text remains. Skills are skills/<name>/SKILL.md files, in myharness or in the project folder."),
@@ -1082,17 +1144,11 @@ function setControlsDisabled(disabled) {
   compactBtn.disabled = disabled || !memoryCheckbox.checked;
   for (const c of toolCheckboxes) c.disabled = disabled || !toolsCheckbox.checked;
   syncToolGroups();
-  agentSelect.disabled = promptSelect.disabled = disabled || conversationLocked;
-  lockNote.hidden = !conversationLocked;
+  agentSelect.disabled = promptSelect.disabled = disabled;
   // while a turn runs, Stop appears next to Send; when busy otherwise, Stop takes the place of Send
   sendBtn.hidden = disabled && !turnRunning;
   stopBtn.hidden = !disabled;
   stopBtn.disabled = false;
-}
-
-function unlockConversation() {
-  conversationLocked = false;
-  setControlsDisabled(false);
 }
 
 toolsCheckbox.addEventListener("change", () => {
@@ -1102,8 +1158,6 @@ toolsCheckbox.addEventListener("change", () => {
 
 let agents = [];
 let prompts = [];
-let locked = null;
-let conversationLocked = false;
 
 function promptLabel(p) {
   return p.fits ? t("{name} (~{count} tokens)", { name: p.name, count: p.tokens }) : t("{name} (~{count} tokens) — too big for the context window", { name: p.name, count: p.tokens });
@@ -1120,10 +1174,6 @@ if (session.snapshots?.prompt?.name && !prompts.some(p => p.name === session.sna
 if (session.snapshots?.agent?.name && !agents.some(a => a.name === session.snapshots.agent.name)) {
   agents.push({name: session.snapshots.agent.name, source: "saved session", tools: session.snapshots.agent.value?.tools || []});
 }
-
-promptSelect.addEventListener("change", () => {
-  addDivider(t("— system prompt: {name} —", { name: promptSelect.value || t("none") }));
-});
 
 function fillAgentSelect() {
   const previous = agentSelect.value;
@@ -1148,7 +1198,6 @@ agentSelect.addEventListener("change", () => {
     }
     syncToolGroups();
   }
-  addDivider(t("— agent: {name} —", { name: agentSelect.selectedOptions[0].textContent }));
 });
 
 async function setProject() {
@@ -1245,7 +1294,7 @@ async function resetMemory(dividerText) {
   memoryEl.textContent = (await resp.json()).memory;
   updateContextMeter(null);
   addDivider(dividerText);
-  unlockConversation();
+  setControlsDisabled(false);
   refreshExplorer();
 }
 
@@ -1256,7 +1305,7 @@ async function clearConversation() {
   messagesEl.replaceChildren();
   terminalEl.textContent = initialTerminal;
   requestView.reset();
-  unlockConversation();
+  setControlsDisabled(false);
   refreshExplorer();
   input.focus();
 }
@@ -1386,12 +1435,13 @@ function modelLabel(provider, model) {
 
 function initialize(data) {
   contextLength = data.context_length;
+  document.getElementById("harness-version").textContent = data.version ? "v" + data.version : "";
   session = data.session || {};
   orchestrationPanel.initialize(data);
   sessionEvents = session.events || [];
   agents = data.agents;
   prompts = data.prompts;
-  locked = data.locked;
+  const locked = data.locked;
   projectInput.value = data.project;
   // The browser backend reports model_connected; the Node backend always has its configured model.
   const modelMissing = data.model_connected === false;
@@ -1413,15 +1463,10 @@ function initialize(data) {
   if (session.snapshots?.prompt?.name && !prompts.some(p => p.name === session.snapshots.prompt.name)) promptSelect.add(new Option(t("{name} (saved with this session)", { name: session.snapshots.prompt.name }), session.snapshots.prompt.name));
   if (session.snapshots?.agent?.name && !agents.some(a => a.name === session.snapshots.agent.name)) agents.push({name: session.snapshots.agent.name, source: "saved session", tools: session.snapshots.agent.value?.tools || []});
   fillAgentSelect();
-  conversationLocked = Boolean(locked);
-  if (locked) {
-    promptSelect.value = locked.prompt;
-    agentSelect.value = locked.agent;
-    conversationLocked = true;
-  }
   if (session.setup) {
-    promptSelect.value = session.setup.prompt || "";
-    agentSelect.value = session.setup.agent || "";
+    // Before the first message the backend's default prompt and agent are preselected; afterwards those of the last message.
+    promptSelect.value = locked ? session.setup.prompt || "" : session.setup.prompt || data.default_prompt || "";
+    agentSelect.value = locked ? session.setup.agent || "" : session.setup.agent || data.default_agent || "";
   }
   for (const checkbox of toolCheckboxes) checkbox.checked = (session.settings?.tools || toolCheckboxes.map(c => c.value)).includes(checkbox.value);
   toolsCheckbox.checked = toolCheckboxes.some(c => c.checked);
@@ -1498,7 +1543,7 @@ const stepLabel = type => ({
   chat_user: t("your message"), request: t("request sent to the model"), response: t("the model's response"), tool: t("tool run by the harness"),
   command: t("command"), change: t("file change"), approval: t("approval"), action: t("action"), mcp: t("MCP tool call"), mcp_prompt: t("MCP prompt"),
   context: t("context change"), reset: t("memory reset"), guard: t("repeated tool call guard"), stopped: t("stop"), turn_timing: t("turn timeline"),
-  project_instructions: t("project instructions refreshed"), chunk: t("the model's reply"),
+  project_instructions: t("project instructions refreshed"), chunk: t("the model's reply"), setup_changed: t("setup changed"),
 })[type] || type;
 const playerEl = document.getElementById("player"), inputRow = document.getElementById("input-row");
 const playerSlider = document.getElementById("player-slider"), playerStatus = document.getElementById("player-status");
@@ -1547,12 +1592,28 @@ document.getElementById("new-session").addEventListener("click", async () => {
   if (!response.ok) { const data = await response.json(); sessionStatus.textContent = formatFailure(data.failure, data.error); return; }
   location.reload();
 });
+// Rename and Delete go to the backend for the selected session; the answer carries the active session and the new list.
+async function changeSelectedSession(route, options) {
+  const response = await backendFetch(api("/sessions/" + encodeURIComponent(sessionSelect.value) + route), options);
+  const result = await response.json();
+  if (!response.ok) { sessionStatus.textContent = formatFailure(result.failure, result.error); return null; }
+  return result;
+}
 document.getElementById("rename-session").addEventListener("click", async () => {
-  const name = prompt(t("Session name:"), sessionName(session.name)); if (!name || !name.trim()) return;
-  const response = await backendFetch(api("/sessions/" + session.id), {method:"PATCH", headers:{"Content-Type":"application/json"}, body:JSON.stringify({name})});
-  if (!response.ok) { sessionStatus.textContent = t("Save failed:") + " " + displayError(responseError(await response.json())); return; }
-  session = await response.json();
-  const listing = await (await backendFetch(api("/sessions"))).json(); fillSessionSelect(listing.sessions, session.id);
+  const id = sessionSelect.value, current = savedSessions.find(item => item.id === id);
+  const name = prompt(t("Session name:"), sessionName(current.name)); if (!name || !name.trim()) return;
+  const result = await changeSelectedSession("/rename", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({name})});
+  if (!result) return;
+  session = result.session; fillSessionSelect(result.sessions, session.id); sessionSelect.value = id; sessionStatus.textContent = t("saved");
+});
+document.getElementById("delete-session").addEventListener("click", async () => {
+  const id = sessionSelect.value, current = savedSessions.find(item => item.id === id);
+  if (!confirm(t("Delete the session “{name}”? This cannot be undone.", { name: sessionName(current.name) }))) return;
+  const result = await changeSelectedSession("", {method:"DELETE"});
+  if (!result) return;
+  // Deleting the open session makes the backend open another one: the page reloads to show it.
+  if (id === session.id) { location.reload(); return; }
+  fillSessionSelect(result.sessions, session.id); sessionStatus.textContent = t("deleted");
 });
 document.getElementById("export-session").addEventListener("click", async () => { if (window.MYHARNESS_EXPORT_SESSION) await window.MYHARNESS_EXPORT_SESSION(session.id); else location.href = api("/sessions/" + session.id + "/export"); });
 document.getElementById("import-session-picker").addEventListener("click", () => document.getElementById("import-session").click());

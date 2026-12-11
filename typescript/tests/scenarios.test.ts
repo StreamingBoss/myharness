@@ -67,6 +67,8 @@ for (const file of readdirSync('tests/scenarios').filter(name => name.endsWith('
         delete item.approval_timeout_ms;
         if (item.type === 'approval') delete item.timeout_ms;
         for (const key of ['prefix', 'prefix_text', 'round', 'timing', 'timing_text', 'system_sections']) delete item[key];
+        // Each request records its model and provider; acceptance.test.ts verifies them. The Python oracle predates it.
+        if (item.type === 'request') { delete item.model; delete item.provider; }
         if (item.parts) {
           item.parts = JSON.parse(item.parts.join(''));
           if (item.parts.tools) {

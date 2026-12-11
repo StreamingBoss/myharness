@@ -100,7 +100,8 @@ with stopped results instead of executing them again. Save serialization is with
 one process, so concurrent processes need distinct session directories.
 
 Sessions retain the transcript, model memory, enabled tools, approval preference,
-selected setup and frozen prompt/agent/skill snapshots. Project instructions refresh
+selected setup, the prompt/agent/skill texts in use and the setup of the last request;
+`setup_changed` events record mid-conversation changes. Project instructions refresh
 on resume, project change and successful compaction. Existing Python JSON envelopes
 remain compatible. The full Python runtime has been retired to
 `tests/python_reference/` for parity checks; `harness.py` remains the minimal example.
@@ -125,7 +126,8 @@ The existing static UI renders events; it does not advance the agent loop.
 | Search an MCP registry; preview a remote server | `GET /mcp/registry?search=&cursor=&source=github\|official`, `POST /mcp/preview` |
 | Choose/browse project | `POST /project`, `GET /browse` |
 | List/create sessions | `GET` / `POST /sessions` |
-| Inspect/rename | `GET` / `PATCH /sessions/<id>` |
+| Inspect; rename or change settings of the active session | `GET` / `PATCH /sessions/<id>` |
+| Rename/delete any saved session | `POST /sessions/<id>/rename`, `DELETE /sessions/<id>` |
 | Activate/export/import | `/sessions/<id>/activate`, `/sessions/<id>/export`, `/sessions/import` |
 
 `/chat` accepts `message`, `use_memory`, `tools`, `ask_approval`, `agent`,
@@ -169,7 +171,7 @@ DOM or Worker; native Chromium tests also execute the packaged Worker without UI
 
 RPC actions include `bootstrap`, `chat`, `compact`, `approve`, `stop`, `reset`,
 `explore`, `project`, `browse`, `sessions`, `newSession`, `getSession`,
-`patchSession`, `activateSession`, `importSession`, `importProject`,
+`patchSession`, `renameSession`, `deleteSession`, `activateSession`, `importSession`, `importProject`,
 `exportProject`, `attachLocalFolder`, `configureModel`, `tokenize`, `mcp`,
 `reloadMcp`, `addMcp`, `configureMcp`, `mcpRegistry` and `previewMcp`.
 Streams return the same structured core events. Ending a stream cancels its turn.
@@ -284,7 +286,8 @@ replay and uses `store: false` and non-strict function schemas. Gemini also uses
 The shared SSE reader handles fragmented UTF8, CRLF and multiline data.
 
 Assistant messages retain provider-tagged ordered continuation items. Tool calls
-and results carry matching IDs. Tool results are rebuilt from current canonical
+and results carry matching IDs. A turn from another provider is replayed as text and
+tool calls with fresh IDs (`foreign-history.ts`). Tool results are rebuilt from current canonical
 memory so trimming cannot reveal an old result through native replay. Only a
 completed response with valid call objects can advance to tool execution. Missing
 terminal events, malformed calls and output limits fail before effects. Session

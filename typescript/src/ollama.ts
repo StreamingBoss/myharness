@@ -1,7 +1,7 @@
 import { timeoutDuration } from './error-messages.js';
 import { DiagnosticError, failureDetails } from './failure.js';
 import type { ModelOption } from "./model.js";
-import type { ModelRequest } from "./core.js";
+import { wireMessage, type ChatMessage, type ModelRequest } from "./core.js";
 import { unavailable, type TokenInspection, type InspectionProgress } from './tokenization.js';
 import { tokenizeWithLlama, type TokenizerBinding, type PromptTokenizer } from './llama-tokenizer.js';
 
@@ -11,15 +11,16 @@ export interface FetchResponse {
   readonly body: ReadableStream<Uint8Array> | null;
   readonly headers?: { get(name: string): string | null };
   json(): Promise<unknown>;
+  text?(): Promise<string>;
 }
 
 export type FetchLike = (input: string, init: { method: "GET" | "POST"; headers?: Record<string, string>; body?: string; signal?: AbortSignal; redirect?: RequestRedirect }) => Promise<FetchResponse>;
 
 /** Fetch adapter usable in Node and browser Workers for Ollama's newline-delimited `/api/chat` stream. */
-/** The request body for Ollama: the harness's internal provider label is not part of Ollama's API, so it is left out. */
+/** The request body for Ollama: the harness's internal provider label and other providers' native items are not part of Ollama's API, so they are left out. */
 function wireBody(payload: unknown): Record<string, unknown> {
   const { provider: _provider, ...body } = payload as Record<string, unknown>;
-  return body;
+  return Array.isArray(body.messages) ? { ...body, messages: (body.messages as ChatMessage[]).map(wireMessage) } : body;
 }
 
 export class OllamaAdapter {

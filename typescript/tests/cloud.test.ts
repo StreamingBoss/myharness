@@ -23,6 +23,29 @@ export function response(provider: CloudProvider, content = 'héllo 🌍', calls
 export const call = (provider: CloudProvider, id = 'a', name = 'pwd', args: unknown = {}) => provider === 'anthropic' ? { type: 'tool_use', id, name, input: args } : { type: 'function_call', id, call_id: id, name, arguments: provider === 'openai' ? JSON.stringify(args) : args };
 export const completeEvent = (provider: CloudProvider, data: unknown) => provider === 'gemini' ? [{ event_type: 'interaction.completed', interaction: data }] : provider === 'openai' ? [{ type: 'response.completed', response: data }] : [{ type: 'message_start', message: data }, ...(data as { content: unknown[] }).content.map((content_block, index) => ({ type: 'content_block_start', index, content_block })), { type: 'message_stop' }];
 
+/** Memory from another provider (or from Ollama): calls with and without IDs, results matched by ID, by name and in order. */
+export const FOREIGN: ChatMessage[] = [
+  { role: 'user', content: 'list' },
+  { role: 'assistant', content: 'looking', tool_calls: [{ function: { name: 'pwd', arguments: {} } }, { id: 'toolu_1', function: { name: 'read_file', arguments: { path: 'a' } } }], continuation: { provider: 'wrong', items: [{ secret: 1 }] } },
+  { role: 'tool', tool_name: 'read_file', tool_call_id: 'toolu_1', content: 'A' },
+  { role: 'tool', tool_name: 'pwd', content: '/' },
+  { role: 'assistant', content: 'done', provider_parts: [{ secret: 2 }] },
+  { role: 'assistant', content: '', tool_calls: [{ function: { name: 'pwd' } }] },
+  { role: 'tool', tool_name: 'other', content: 'x' },
+];
+const geminiText = (type: string, text: string) => ({ type, content: [{ type: 'text', text }] });
+const FOREIGN_EXPECTED = {
+  gemini: [geminiText('user_input', 'list'), geminiText('model_output', 'looking'), { type: 'function_call', id: 'call00001', name: 'pwd', arguments: {} }, { type: 'function_call', id: 'call00002', name: 'read_file', arguments: { path: 'a' } },
+    { type: 'function_result', name: 'read_file', call_id: 'call00002', result: [{ type: 'text', text: 'A' }] }, { type: 'function_result', name: 'pwd', call_id: 'call00001', result: [{ type: 'text', text: '/' }] },
+    geminiText('model_output', 'done'), { type: 'function_call', id: 'call00003', name: 'pwd', arguments: {} }, { type: 'function_result', name: 'other', call_id: 'call00003', result: [{ type: 'text', text: 'x' }] }],
+  openai: [{ role: 'user', content: 'list' }, { role: 'assistant', content: 'looking' }, { type: 'function_call', call_id: 'call00001', name: 'pwd', arguments: '{}' }, { type: 'function_call', call_id: 'call00002', name: 'read_file', arguments: '{"path":"a"}' },
+    { type: 'function_call_output', call_id: 'call00002', output: 'A' }, { type: 'function_call_output', call_id: 'call00001', output: '/' },
+    { role: 'assistant', content: 'done' }, { type: 'function_call', call_id: 'call00003', name: 'pwd', arguments: '{}' }, { type: 'function_call_output', call_id: 'call00003', output: 'x' }],
+  anthropic: [{ role: 'user', content: 'list' }, { role: 'assistant', content: [{ type: 'text', text: 'looking' }, { type: 'tool_use', id: 'call00001', name: 'pwd', input: {} }, { type: 'tool_use', id: 'call00002', name: 'read_file', input: { path: 'a' } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call00002', content: 'A' }, { type: 'tool_result', tool_use_id: 'call00001', content: '/' }] },
+    { role: 'assistant', content: 'done' }, { role: 'assistant', content: [{ type: 'tool_use', id: 'call00003', name: 'pwd', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call00003', content: 'x' }] }],
+};
+
 for (const provider of ['gemini', 'openai', 'anthropic'] as const) {
   test(`${provider}: native requests, stateless replay, same-name call IDs and measured usage`, async () => {
     const sent: { url: string; init: Parameters<FetchLike>[1] }[] = [];
@@ -51,7 +74,11 @@ for (const provider of ['gemini', 'openai', 'anthropic'] as const) {
     assert.ok(sent.every(s => !s.url.includes('private-key'))); assert.ok(sent.some(s => JSON.stringify(s.init.headers).includes('private-key')));
     const noTools = { ...input }; delete noTools.tools; assert.ok(!adapter.prepare(noTools).tools);
     const plain: ModelRequest = { ...request(provider), messages: [{ role: 'assistant', content: 'old' }, { role: 'user', content: 'new' }], options: { num_ctx: 8192, num_predict: 30 } }; assert.match(JSON.stringify(adapter.prepare(plain)), /old/);
-    for (const message of [{ role: 'tool', content: 'x' }, { role: 'assistant', content: '', tool_calls: [{ function: { name: 'pwd' } }] }, { role: 'assistant', content: '', continuation: { provider: 'wrong', items: [] } }] as ChatMessage[]) assert.throws(() => adapter.prepare({ ...input, messages: [message] }), /missing|another provider/);
+    assert.throws(() => adapter.prepare({ ...input, messages: [{ role: 'tool', content: 'x' }] }), /missing its call ID/);
+    // Memory written by another model: its turns become text and tool calls with fresh IDs, and the results follow them.
+    const converted = adapter.prepare({ ...input, messages: FOREIGN }), history = converted[provider === 'anthropic' ? 'messages' : 'input'];
+    assert.ok(!JSON.stringify(converted).includes('secret'));
+    assert.deepEqual(history, FOREIGN_EXPECTED[provider]);
     // Exhaustion/refusal/unknown finish reasons never authorize tools.
     for (const [reason, expected] of [['max_tokens', 'length'], ['blocked', 'blocked'], ['unknown', 'failed'], ['stop_sequence', 'completed']] as const) {
       const data = { ...raw, ...(provider === 'anthropic' ? { stop_reason: reason } : { status: reason }) };

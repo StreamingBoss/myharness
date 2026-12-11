@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { chromium, type Page } from 'playwright';
-import { closePanels, openSessions, openSettings, openTools } from './ui-panels.js';
+import { closePanels, openAdvanced, openSessions, openSettings, openTools } from './ui-panels.js';
 import { DemoModel } from '../src/browser/demo.js';
 import type { ModelRequest } from '../src/core.js';
 import { FixtureServer } from './mcp-fixture.js';
@@ -26,6 +26,15 @@ async function staticServer(t: { after(callback: () => unknown): void }) {
 async function send(page: Page, message: string) {
   await page.waitForFunction(() => !(document.querySelector('#send') as HTMLButtonElement).disabled && (document.querySelector('#stop') as HTMLButtonElement).hidden);
   await page.locator('#input').fill(message); await page.locator('#send').click();
+}
+/** Connects an Ollama server at this address through Settings: the connect card, opened in the drawer. */
+async function connectOllama(page: Page, url: string) {
+  await openSettings(page); await page.locator('#browser-change-model').click(); await page.locator('#connect-choose-ollama').click();
+  const details = page.locator('#connect-ollama details');
+  if (!(await details.evaluate(node => (node as HTMLDetailsElement).open))) await details.locator('summary').click();
+  await page.locator('#connect-ollama-url').fill(url); await page.locator('#connect-ollama-url').press('Tab');
+  await page.locator('#connect-go').waitFor(); await page.locator('#connect-go').click();
+  await page.locator('#connect-card').waitFor({ state: 'hidden' });
 }
 async function ready(page: Page) { await page.waitForFunction(() => document.querySelectorAll('.tool-checkbox').length === 12); }
 
@@ -51,7 +60,8 @@ test('browser MCP edits and imports print their storage location and saved conte
   assert.match(output, /IndexedDB mcp-terminal-debug \/ settings \/ mcp-config/);
   assert.match(output, /MCP configuration content:/);
   const imported = { mcpServers: { github: { disabled: true, headers: { Authorization: 'Bearer imported-debug' } } } };
-  await openSettings(page); await page.locator('#browser-mcp-config').setInputFiles({ name: 'mcp.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(imported)) });
+  assert.equal(await page.locator('#mcp-config-editor #browser-mcp-config-picker').isVisible(), true);
+  await page.locator('#browser-mcp-config').setInputFiles({ name: 'mcp.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(imported)) });
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('No imported MCP config was printed: ' + output)), 5000);
     const check = () => { if (output.includes('Bearer imported-debug')) { clearTimeout(timer); resolve(); } };
@@ -87,7 +97,7 @@ test('first visit: the connect card reaches Ollama or explains how to allow this
   await card.waitFor({ state: 'hidden' });
   assert.equal(await page.locator('#model-name').innerText(), 'Ollama · qwen3:8b');
   await openSettings(page); assert.match(await page.locator('#browser-mode-label').innerText(), /Ollama · qwen3:8b · ready/);
-  await page.waitForFunction(() => (document.querySelector('#browser-model') as HTMLSelectElement).value === 'qwen3:8b');
+  assert.equal(await page.locator('#browser-change-model').innerText(), 'Change model or key…'); assert.equal(await page.locator('#browser-forget-key').isVisible(), false);
   // The choice is remembered: a returning visitor goes straight to the harness.
   await page.reload(); await ready(page); assert.equal(await card.isVisible(), false);
 
@@ -205,32 +215,29 @@ test('static browser distribution runs the backend in a Worker, saves sessions/f
   assert.equal((await fetch(base + '/guide.html')).status, 404);
   // Nothing contacts a model service until the user asks: no local-network probe on page load.
   assert.equal(await page.locator('#connect-card').isVisible(), true); assert.deepEqual(requests.filter(url => url.includes('11434')), []);
-  await openSettings(page); assert.equal(await page.locator('#browser-model-mode').inputValue(), 'ollama');
-  await openSettings(page); assert.equal(await page.locator('#browser-model-mode option[value=demo]').count(), 0);
+  // Settings shows a summary, not a second set of model controls.
   await openSettings(page); assert.match(await page.locator('#browser-mode-label').innerText(), /no model connected/);
-  await openSettings(page); assert.equal(await page.locator('#browser-examples').count(), 0);
-  await openSettings(page); assert.equal(await page.locator('#browser-context-limit').inputValue(), '8192');
+  assert.equal(await page.locator('#settings-drawer select#browser-model-mode, #settings-drawer #browser-api-key').count(), 0);
+  assert.equal(await page.locator('#browser-change-model').innerText(), 'Connect a model…'); assert.equal(await page.locator('#browser-forget-key').isVisible(), false);
+  assert.match(await page.locator('#browser-workspace-label').innerText(), /virtual workspace/);
+  assert.equal(await page.locator('#browser-examples').count(), 0);
   assert.equal(await page.getByText('How this version works', { exact: true }).count(), 0);
-  await openSettings(page); assert.equal(await page.locator('#browser-token-budgets').isVisible(), false);
-  await openSettings(page); await page.locator('#browser-model-mode').selectOption('gemini');
-  await openSettings(page); assert.equal(await page.locator('#browser-token-budgets').isVisible(), true);
-  await openSettings(page); await page.getByText('Harness token budgets', { exact: true }).click();
-  await openSettings(page); assert.match(await page.locator('#browser-token-budgets').innerText(), /configured budgets.*not the model’s advertised limits/);
-  await openSettings(page); assert.equal(await page.locator('#browser-context-limit').inputValue(), '8192');
-  await openSettings(page); assert.equal(await page.locator('#browser-output-limit').inputValue(), '2048');
-  await openSettings(page); await page.locator('#browser-model-mode').selectOption('ollama');
-  await openSettings(page); assert.equal(await page.locator('#browser-api-key').isVisible(), false);
-  await openSettings(page); assert.equal(await page.locator('#browser-model').evaluate(element => element.tagName), 'SELECT');
-  await page.waitForFunction(() => !(document.querySelector('#browser-model') as HTMLSelectElement).disabled);
-  await openSettings(page); assert.equal(await page.locator('#browser-model').inputValue(), 'qwen3:8b');
-  await openSettings(page); await page.locator('#browser-model-mode').selectOption('openai');
-  await openSettings(page); assert.equal(await page.locator('#browser-api-key').isVisible(), true);
-  await openSettings(page); assert.equal(await page.locator('#browser-ollama-url').isVisible(), false);
-  await page.waitForFunction(() => document.getElementById('browser-runtime-status')!.textContent!.includes('API key'));
+  // Advanced holds the budgets and the backend name; MCP import is in the MCP tab. Ollama has a working context but no output budget.
+  await openAdvanced(page); assert.equal(await page.locator('#settings-drawer #browser-mcp-config-picker').count(), 0);
+  assert.match(await page.locator('#settings-advanced').innerText(), /Harness backend: browser Worker/);
+  assert.equal(await page.locator('#browser-context-limit').isVisible(), true); assert.equal(await page.locator('#browser-output-limit').isVisible(), false);
+  assert.match(await page.locator('#browser-budgets-ollama').innerText(), /reserve less memory/); assert.equal(await page.locator('#browser-budgets-hosted').isVisible(), false);
+  assert.equal(await page.locator('#browser-context-limit').inputValue(), '8192'); assert.equal(await page.locator('#browser-output-limit').inputValue(), '2048');
+  assert.match(await page.locator('#browser-token-budgets').textContent() || '', /configured budgets.*not the model’s advertised limits/);
+  // "Connect a model…" moves the first-run card into the drawer, where its dismiss button reads Cancel.
+  await page.locator('#browser-change-model').click();
+  assert.equal(await page.locator('#settings-connect #connect-card').isVisible(), true);
+  assert.equal(await page.locator('#connect-dismiss').innerText(), 'Cancel'); assert.equal(await page.locator('#connect-provider option[value=demo]').count(), 0);
+  await page.locator('#connect-choose-key').click(); await page.locator('#connect-provider').selectOption('openai');
   await page.context().route('https://api.openai.com/v1/models', route => route.fulfill({ json: { data: [{ id: 'gpt-test' }, { id: 'text-embedding' }] } }));
-  await openSettings(page); await page.locator('#browser-api-key').fill('test-key'); await page.locator('#browser-api-key').press('Tab');
-  await page.waitForFunction(() => !(document.querySelector('#browser-model') as HTMLSelectElement).disabled);
-  await openSettings(page); assert.deepEqual(await page.locator('#browser-model option').evaluateAll(options => options.map(option => (option as HTMLOptionElement).value)), ['gpt-test']);
+  await page.locator('#connect-api-key').fill('test-key'); await page.locator('#connect-list').click(); await page.locator('#connect-go').waitFor();
+  assert.deepEqual(await page.locator('#connect-model option').evaluateAll(options => options.map(option => (option as HTMLOptionElement).value)), ['gpt-test']);
+  await page.locator('#connect-dismiss').click(); assert.equal(await page.locator('#connect-card').isVisible(), false);
   // A test-only scripted server exercises the real Ollama adapter without live inference.
   const model = new DemoModel();
   const ollama = createServer(async (request, response) => {
@@ -254,16 +261,22 @@ test('static browser distribution runs the backend in a Worker, saves sessions/f
   await new Promise<void>(resolve => ollama.listen(0, '127.0.0.1', resolve)); t.after(() => ollama.close());
   const address = ollama.address(); assert.ok(address && typeof address !== 'string');
   const modelURL = `http://127.0.0.1:${address.port}`;
-  await openSettings(page); await page.locator('#browser-model-mode').selectOption('ollama');
-  await openSettings(page); assert.equal(await page.locator('#browser-token-budgets').isVisible(), false);
-  await openSettings(page); await page.locator('#browser-ollama-url').fill(modelURL); await page.locator('#browser-ollama-url').press('Tab');
-  await page.waitForFunction(() => document.querySelector('#browser-model option[value="small:4b"]'));
-  await openSettings(page); await page.locator('#browser-model').selectOption('small:4b');
+  await openSettings(page); await page.locator('#browser-change-model').click(); await page.locator('#connect-choose-ollama').click(); await page.locator('#connect-go').waitFor();
+  await page.getByText('Ollama runs at another address', { exact: true }).click();
+  await page.locator('#connect-ollama-url').fill(modelURL); await page.locator('#connect-ollama-url').press('Tab');
+  await page.waitForFunction(() => document.querySelector('#connect-model option[value="small:4b"]'));
+  await page.locator('#connect-model').selectOption('small:4b'); await page.locator('#connect-go').click();
+  await page.locator('#connect-card').waitFor({ state: 'hidden' });
+  assert.match(await page.locator('#browser-mode-label').innerText(), /Ollama · small:4b · ready/);
   await openSessions(page); assert.equal(await page.getByRole('button', { name: 'New Session', exact: true }).count(), 1);
   await openSessions(page); assert.equal(await page.locator('#session-bar #new-session').isVisible(), true);
-  await openSettings(page); assert.equal(await page.locator('#browser-runtime #new-session').count(), 0);
+  await openSettings(page); assert.equal(await page.locator('#settings-drawer #new-session').count(), 0);
+  // New Session applies a smaller working context to the connected Ollama model (num_ctx).
+  // New Session applies a smaller working context to the connected Ollama model (num_ctx).
+  await openAdvanced(page); assert.equal(await page.locator('#browser-context-limit').inputValue(), '4096'); await page.locator('#browser-context-limit').fill('2048');
   await openSessions(page); await page.locator('#new-session').click();
   await page.waitForFunction(() => document.getElementById('browser-runtime-status')!.textContent === '');
+  await page.waitForFunction(() => document.getElementById('context-meter')!.textContent!.includes('2,048'));
   await openSessions(page); const configuredSession = await page.locator('#session-select').inputValue();
   await openSessions(page); const sessionCount = await page.locator('#session-select option').count();
   await openSessions(page); await page.getByRole('button', { name: 'New Session', exact: true }).click();
@@ -271,8 +284,6 @@ test('static browser distribution runs the backend in a Worker, saves sessions/f
   await openSessions(page); assert.equal(await page.locator('#session-select option').count(), sessionCount + 1);
   await openSessions(page); assert.equal(await page.locator('#session-select option').evaluateAll((options, id) => options.some(option => (option as HTMLOptionElement).value === id), configuredSession), true);
   await page.reload(); await ready(page);
-  await page.waitForFunction(() => !(document.querySelector('#browser-model') as HTMLSelectElement).disabled);
-  await openSettings(page); assert.equal(await page.locator('#browser-model').inputValue(), 'small:4b');
   await openSettings(page); assert.equal(page.workers().length, 1); assert.match(await page.locator('#browser-mode-label').innerText(), /Ollama · small:4b · ready/);
   assert.equal(await page.locator('#connect-card').isVisible(), false);
   await openTools(page); const offered = await page.locator('.tool-checkbox').evaluateAll(boxes => boxes.map(box => (box as HTMLInputElement).value));
@@ -290,8 +301,10 @@ test('static browser distribution runs the backend in a Worker, saves sessions/f
   });
   await new Promise<void>(resolve => mcp.listen(0, '127.0.0.1', resolve)); t.after(() => mcp.close());
   const mcpAddress = mcp.address(); assert.ok(mcpAddress && typeof mcpAddress !== 'string');
-  await openSettings(page); await page.locator('#browser-mcp-config').setInputFiles({ name: 'mcp.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ mcpServers: { web: { url: `http://127.0.0.1:${mcpAddress.port}/mcp`, headers: { authorization: 'Bearer browser' } }, local: { command: 'node' } } })) });
+  await closePanels(page); await page.locator('#explore-view').selectOption('mcp'); await page.locator('#browser-mcp-config').setInputFiles({ name: 'mcp.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ mcpServers: { web: { url: `http://127.0.0.1:${mcpAddress.port}/mcp`, headers: { authorization: 'Bearer browser' } }, local: { command: 'node' } } })) });
   await page.getByText('MCP: 1 of 2 servers connected.', { exact: false }).waitFor();
+  // The import refreshes the editor beside it: it shows the imported servers, with their headers removed.
+  await page.waitForFunction(() => (document.querySelector('#mcp-config-text') as HTMLTextAreaElement).value.includes('"web"'));
   await page.waitForFunction(() => document.querySelector('.tool-checkbox[value="mcp__web__echo"]'));
   await openTools(page); assert.equal(await page.locator('.mcp-group').innerText(), 'MCP web:');
   await page.locator('#explore-view').selectOption('mcp');
@@ -387,11 +400,8 @@ test('browser Worker connects to Ollama and reads/edits native filesystem handle
   }; });
   await page.goto(base + '/?database=local'); await ready(page);
   await openSettings(page); await Promise.all([page.waitForEvent('load'), page.locator('#browser-local-folder').click()]); await ready(page);
-  await openSettings(page); assert.match(await page.locator('#browser-mode-label').innerText(), /direct disk access/);
-  await openSettings(page); await page.locator('#browser-model-mode').selectOption('ollama'); await page.locator('#browser-ollama-url').fill('http://127.0.0.1:' + address.port);
-  await openSettings(page); await page.locator('#browser-ollama-url').press('Tab');
-  await page.waitForFunction(() => !(document.querySelector('#browser-model') as HTMLSelectElement).disabled);
-  await openSessions(page); await page.locator('#new-session').click(); await page.waitForFunction(() => document.querySelector('#browser-mode-label')?.textContent?.includes('· ready')); await ready(page);
+  await openSettings(page); assert.match(await page.locator('#browser-workspace-label').innerText(), /direct disk access/);
+  await connectOllama(page, 'http://127.0.0.1:' + address.port); await ready(page);
   await openSettings(page); assert.match(await page.locator('#browser-mode-label').innerText(), /Ollama · .* · ready/);
   await send(page, 'Edit my local code'); await page.getByRole('button', { name: 'Approve', exact: true }).waitFor();
   const disk = () => page.evaluate(async () => { const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('local-code'); return (await (await folder.getFileHandle('main.py')).getFile()).text(); });
@@ -399,8 +409,8 @@ test('browser Worker connects to Ollama and reads/edits native filesystem handle
   await page.getByText('Local code updated through the browser harness', { exact: true }).first().waitFor(); assert.equal(await disk(), 'print("updated")\n');
   assert.ok(requests.some(request => request.messages?.some(message => message.role === 'tool' && message.content.includes('main.py'))));
   await page.waitForFunction(() => !(document.querySelector('#send') as HTMLButtonElement).disabled && (document.querySelector('#stop') as HTMLButtonElement).hidden); await page.reload(); await ready(page);
-  await openSettings(page); assert.match(await page.locator('#browser-mode-label').innerText(), /Ollama · .* · ready.*direct disk access/); assert.equal(await disk(), 'print("updated")\n');
-  await openSettings(page); assert.equal(await page.locator('#browser-ollama-url').inputValue(), 'http://127.0.0.1:' + address.port);
+  await openSettings(page); assert.match(await page.locator('#browser-mode-label').innerText(), /Ollama · .* · ready/); assert.match(await page.locator('#browser-workspace-label').innerText(), /direct disk access/); assert.equal(await disk(), 'print("updated")\n');
+  assert.equal(await page.locator('#connect-ollama-url').inputValue(), 'http://127.0.0.1:' + address.port);
   assert.deepEqual(errors, []);
 });
 
@@ -441,12 +451,10 @@ test('the packaged browser Worker commits to a real repository in a native folde
   await page.reload(); await page.waitForFunction(() => document.querySelectorAll('.tool-checkbox').length > 0);
   await openSettings(page); await Promise.all([page.waitForEvent('load'), page.locator('#browser-local-folder').click()]);
   await page.waitForFunction(() => document.querySelectorAll('.tool-checkbox').length > 0);
-  await openSettings(page); assert.match(await page.locator('#browser-mode-label').innerText(), /direct disk access/);
+  await openSettings(page); assert.match(await page.locator('#browser-workspace-label').innerText(), /direct disk access/);
   await openTools(page); const offered = await page.locator('.tool-checkbox').evaluateAll(boxes => boxes.map(box => (box as HTMLInputElement).value));
   assert.ok(offered.includes('git_commit') && offered.includes('delete_file')); assert.equal(offered.includes('run_command'), false); assert.equal(offered.includes('web_search'), false);
-  await openSettings(page); await page.locator('#browser-model-mode').selectOption('ollama'); await page.locator('#browser-ollama-url').fill('http://127.0.0.1:' + address.port); await page.locator('#browser-ollama-url').press('Tab');
-  await page.waitForFunction(() => !(document.querySelector('#browser-model') as HTMLSelectElement).disabled);
-  await openSessions(page); await page.locator('#new-session').click(); await page.waitForFunction(() => document.querySelector('#browser-mode-label')?.textContent?.includes('· ready'));
+  await connectOllama(page, 'http://127.0.0.1:' + address.port);
   await page.waitForFunction(() => document.querySelectorAll('.tool-checkbox').length > 0);
   await send(page, 'Commit my work');
   await page.locator('.change-title', { hasText: /git_commit wants to commit on main/ }).waitFor();
