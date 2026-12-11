@@ -3,4 +3,4 @@
  * number; a test checks they agree). The browser edition also adds it to its file addresses, so a browser that kept an
  * older copy of a script fetches the new one.
  */
-export const VERSION = '0.1.0';
+export const VERSION = '0.1.1';
