@@ -37,9 +37,19 @@ Browser and Node runtimes must reuse this core rather than put harness logic in 
 - Read [HANDOVER.md](HANDOVER.md) for implementation details and operational rules.
 - All new code must have 100% test coverage.
 - Keep `harness.py` as the minimal reference unless explicitly asked to change it.
-- Do not interfere with the owner's running service on port 5000. Use port 5001
-  and scratch workspaces/settings for integration checks.
-- Do not commit unless asked.
+- Do not interfere with the owner's running service on port 5000. Use port 5001 (in a session
+  worktree, the port in its `.worktree.env`) and scratch workspaces/settings for integration checks.
+- **One branch and one worktree per session, based on `main`.** Several agent sessions may work on this
+  repository at once. A session that will change files starts with `scripts/new-worktree.sh <branch>`
+  (branch named after the work, e.g. `gui/connect-card`): it creates the branch from `origin/main` in
+  `.claude/worktrees/<branch, / as ->`, installs its own `node_modules`, links the untracked `*.local.md` notes and
+  gives it its own port in `.worktree.env` (5002 and up). Work, build, test and commit only inside that
+  worktree; never commit to `main`, and never continue another session's branch or worktree unless asked.
+- **Commit freely in your session's branch.** Pushing, opening a pull request and merging stay the owner's
+  call; `main` changes only through a merged pull request.
+- **End of session:** report the worktree's `git status` (uncommitted or unpushed work), then ask before
+  `git worktree remove` (never `--force` unless told). Deleting the branch is a separate question.
+- Before fixing tests you did not break, run `git worktree list`: if other sessions are working, ask first.
 
 ## The Request tab shows what is really sent
 
