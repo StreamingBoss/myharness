@@ -241,6 +241,11 @@ export class BrowserHarness extends Harness {
     this.keychain.last = { provider, model: this.state.model, contextLength: this.state.contextLength, ...(this.state.maxOutputTokens !== undefined ? { maxOutputTokens: this.state.maxOutputTokens } : {}) };
     await this.keep(provider, filled);
   }
+  /** A reconnection after a reload keeps the working context chosen with the slider. */
+  override async setContextLength(value: unknown): Promise<void> {
+    await super.setContextLength(value);
+    if (this.keychain.last?.provider === this.requestProvider() && this.keychain.last.model === this.state.model) { this.keychain.last.contextLength = this.state.contextLength; await this.saveKeychain(); }
+  }
   /** Checks a key (or a server address) by listing its models, then keeps both. No model request is sent. */
   async addKey(raw: ModelConfiguration): Promise<ModelOption[]> {
     const value = modelConfiguration(raw as Record<string, unknown>), provider = providerName(value.provider ?? value.mode!), filled = this.credentials(value, provider);

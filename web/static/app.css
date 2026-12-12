@@ -281,11 +281,10 @@
   #terminal .received { color: var(--ok); }
   #terminal .sent b { color: var(--danger); }
   #terminal .received b { color: var(--received-b); }
-  #context-bar { width: 90px; height: 7px; accent-color: var(--ok-soft); margin-left: 8px; }
   #context-meter.amber { color: var(--warn); }
   #context-meter.red { color: var(--danger-soft); }
-  #context-meter.amber #context-bar { accent-color: var(--warn); }
-  #context-meter.red #context-bar { accent-color: var(--danger-soft); }
+  #context-line:has(#context-meter.amber) #context-limit { --fill: var(--warn); }
+  #context-line:has(#context-meter.red) #context-limit { --fill: var(--danger-soft); }
   #chat-pane > .pane-header { display: flex; align-items: center; gap: 8px; }
   #explore-header { display: flex; align-items: center; gap: 10px; }
   #explore-header select {
@@ -363,9 +362,20 @@ button:disabled { opacity: 0.5; cursor: default; }
 .header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 #theme-toggle { margin-left: 0; }
 #ui-language { padding: 5px 8px; border: 1px solid var(--btn-border); border-radius: 6px; background: var(--btn-bg); color: var(--btn-fg); font: inherit; font-size: 13px; }
-#context-line { flex-shrink: 0; padding: 4px 16px; border-bottom: 1px solid var(--border); font-size: 12px; background: var(--surface); color: var(--fg-muted); }
-#context-meter { font-size: 12px; font-weight: normal; }
-#context-bar { width: 160px; height: 7px; margin-left: 8px; vertical-align: middle; }
+#context-line { flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 4px 16px 2px; border-bottom: 1px solid var(--border); font-size: 12px; background: var(--surface); color: var(--fg-muted); }
+#context-meter { font-size: 12px; font-weight: normal; white-space: nowrap; }
+/* The slider's track shows the used part of the working context (--used), its handle the working context. */
+#context-control { position: relative; flex: 0 1 360px; min-width: 140px; padding-bottom: 13px; }
+#context-limit { --fill: var(--ok-soft); --used: 0%; display: block; width: 100%; height: 14px; margin: 0; background: transparent; cursor: pointer; -webkit-appearance: none; appearance: none; }
+#context-limit:disabled { cursor: default; opacity: .6; }
+#context-limit::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--fill) var(--used), var(--border) var(--used)); }
+#context-limit::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--fill) var(--used), var(--border) var(--used)); }
+#context-limit::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -4px; border-radius: 50%; border: 2px solid var(--surface); background: var(--fg-muted); }
+#context-limit::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--surface); background: var(--fg-muted); }
+#context-limit:focus-visible { outline: 2px solid var(--fg-muted); outline-offset: 2px; }
+/* Tick labels line up with the stops: the thumb's centre travels from 7px to 100% - 7px. */
+#context-ticks { position: absolute; left: 7px; right: 7px; bottom: 0; height: 12px; font-size: 10px; line-height: 12px; pointer-events: none; }
+#context-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 
 .popover { position: fixed; top: 54px; right: 16px; width: min(480px, calc(100% - 32px)); grid-template-columns: minmax(0, 1fr); max-height: calc(100vh - 70px); overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 32px var(--shadow); padding: 12px 14px; display: grid; gap: 10px; z-index: 20; }
 .popover[hidden], .drawer[hidden] { display: none; }
@@ -485,8 +495,8 @@ button:disabled { opacity: 0.5; cursor: default; }
   #sessions-btn { order: 4; flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
   #open-settings { order: 5; flex: 0 0 auto; }
   #app-header::after { content: ""; order: 2; flex: 1 1 100%; height: 0; }
-  #context-line { padding: 4px 12px; }
-  #context-bar { width: 90px; }
+  #context-line { padding: 4px 12px 2px; gap: 8px; }
+  #context-control { flex: 1 1 0; }
 
   /* While the connect card is shown the chat pane scrolls as a whole; afterwards the messages fill it */
   #chat-pane { overflow-y: auto; }

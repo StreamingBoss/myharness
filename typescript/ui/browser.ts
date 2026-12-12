@@ -44,7 +44,7 @@ export async function mountBrowser(): Promise<void> {
   sources.innerHTML = '<p id="browser-workspace-label" class="note"></p><div class="settings-actions"><button id="browser-local-folder" type="button" title="Open a folder on your computer with direct read/write access. Approved edits are saved to the original files.">Open local folder…</button><button id="browser-folder-copy-picker" title="Copy the selected folder into browser storage. Only UTF-8 text files are imported; edits affect the copy and leave the original files unchanged." type="button">Import folder copy</button></div><input id="browser-folder-copy" type="file" aria-label="Import folder copy" webkitdirectory multiple hidden><span id="browser-folder-status" role="status"></span>';
   document.getElementById('project-error')!.after(sources); translate(sources);
   const advanced = document.createElement('details'); advanced.id = 'settings-advanced';
-  advanced.innerHTML = '<summary>Advanced</summary><div id="browser-token-budgets"><strong>Harness token budgets</strong><p id="browser-budgets-hosted">These are your configured budgets in tokens, not the model’s advertised limits. They stay the same when you switch providers. A change applies from your next message.</p><p id="browser-budgets-ollama">With Ollama, connecting a model sets the working context to that model’s maximum. A smaller value makes Ollama reserve less memory on your computer, and compaction starts sooner. A change applies from your next message.</p><label title="Memory is trimmed at 75% of this budget; compaction is attempted at 90%.">Working context <input id="browser-context-limit" type="number" value="8192" min="1" title="Harness working-context budget in tokens. Old tool output is trimmed at 75%; compaction is attempted at 90%. This is separate from the model limit and applies from your next message."></label><label id="browser-output-budget" title="Maximum tokens requested per cloud response, including any reasoning tokens counted by the provider.">Maximum output <input id="browser-output-limit" type="number" value="2048" min="1" title="Maximum tokens requested per cloud response, including reasoning tokens counted by the provider. Applies from your next message; it does not change the working-context budget."></label></div><p class="note">Harness backend: browser Worker</p>';
+  advanced.innerHTML = '<summary>Advanced</summary><p class="note">Harness backend: browser Worker</p>';
   document.getElementById('settings-drawer')!.append(advanced); translate(advanced);
   // MCP import sits in the MCP tab, next to the configuration editor it replaces.
   const mcpImport = document.createElement('div'); mcpImport.id = 'browser-mcp-import';
@@ -58,26 +58,20 @@ export async function mountBrowser(): Promise<void> {
   connect.title = t('Start an empty conversation with the current model and token budgets. Other saved sessions remain available.');
   let latest: Record<string, unknown> = {};
   const hosted = () => !['ollama', 'demo'].includes(String(latest.provider));
-  const budgets = () => ({ contextLength: Number(input('browser-context-limit').value), maxOutputTokens: Number(input('browser-output-limit').value) });
+  // The working context is set with the slider in the context line; connecting a hosted model keeps it.
+  const budgets = () => ({ contextLength: Number(latest.context_length) });
   const renderConnection = (state: Record<string, unknown>) => {
     latest = state;
     local.disabled = !window_.showDirectoryPicker;
     local.title = window_.showDirectoryPicker ? t('Open a folder with direct browser file access. Approved edits are saved to the original files. A web page cannot run shell commands.') : t('Direct folder access needs a supporting browser. Import a folder copy instead.');
-    input('browser-context-limit').value = String(state.context_length);
-    input('browser-output-limit').value = String(state.max_output_tokens ?? 2048);
     document.getElementById('browser-workspace-label')!.textContent = String(state.workspace_kind);
-    // Ollama takes a working context (num_ctx) but no output budget; the backend refuses one above the model's maximum.
-    const ollama = state.provider === 'ollama';
-    document.getElementById('browser-token-budgets')!.hidden = !hosted() && !ollama;
-    document.getElementById('browser-budgets-hosted')!.hidden = document.getElementById('browser-output-budget')!.hidden = ollama;
-    document.getElementById('browser-budgets-ollama')!.hidden = !ollama;
   };
   window_.addEventListener('myharness:state', event => renderConnection((event as CustomEvent<Record<string, unknown>>).detail));
   const render = (state: Record<string, unknown>) => window_.dispatchEvent(new CustomEvent('myharness:state', { detail: state }));
   // New Session keeps the connected model. Keys and a custom server address stay in the Worker's keychain, so none is sent again.
   const settings = () => ({ provider: String(latest.provider), model: String(latest.model),
       ...(latest.provider === 'ollama' ? { url: String(latest.ollama_url) } : {}),
-      ...(hosted() ? budgets() : latest.provider === 'ollama' ? { contextLength: budgets().contextLength } : {}) });
+      ...(hosted() || latest.provider === 'ollama' ? budgets() : {}) });
   const controls = new ModelControls(client, {
     settings,
     // Progress messages ('Creating session…') are translated here; error text is shown as given.
@@ -114,7 +108,6 @@ export async function mountBrowser(): Promise<void> {
   render(initial);
   window_.MYHARNESS_NEW_SESSION = () => latest.model_connected === true && latest.provider !== 'demo' ? controls.newSession() : controls.emptySession();
   // A budget changed in the middle of a conversation applies to the next message, which records the change.
-  for (const id of ['browser-context-limit', 'browser-output-limit']) input(id).addEventListener('change', () => controls.apply());
   local.addEventListener('click', async () => { try { const handle = await window_.showDirectoryPicker!({ mode: 'readwrite' }); await client.call('attachLocalFolder', { handle }); location.reload(); } catch (error) { failure(folderStatus)(error); } });
   document.getElementById('browser-folder-copy-picker')!.addEventListener('click', () => input('browser-folder-copy').click());
   document.getElementById('browser-folder-copy')!.addEventListener('change', async event => {

@@ -72,6 +72,7 @@ export class WorkerHost {
         case 'listModels': value = await backend.listModels(modelConfiguration(payload)); break;
         case 'configureModel':
         case 'configureModelAndNewSession': await backend.configureModel(modelConfiguration(payload), action === 'configureModelAndNewSession'); value = { ok: true }; break;
+        case 'setContextLength': await backend.setContextLength(payload.contextLength); value = { ok: true }; break;
         case 'forgetApiKey': await backend.forgetApiKey(); value = { ok: true }; break;
         case 'addKey': value = await backend.addKey(modelConfiguration(payload)); break;
         case 'refreshModels': value = await backend.refreshModels(); break;

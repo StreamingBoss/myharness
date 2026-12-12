@@ -77,6 +77,8 @@ test('Worker transport exposes the complete backend session/project/model lifecy
   const view = keychain('setProviderView', undefined); assert.deepEqual(await client.call('setProviderView', { order: ['openai'] }), { ok: true }); assert.deepEqual(view.mock.calls[0]!.arguments, [{ order: ['openai'] }]);
   const command = keychain('modelCommand', { current: {} }); assert.deepEqual(await client.call('modelCommand', { text: '/model' }), { current: {} }); await client.call('modelCommand');
   assert.deepEqual(command.mock.calls.map(call => call.arguments), [['/model'], ['']]);
+  const sized = t.mock.method(backend, 'setContextLength', async () => undefined);
+  assert.deepEqual(await client.call('setContextLength', { contextLength: 4096 }), { ok: true }); assert.deepEqual(sized.mock.calls[0]!.arguments, [4096]); sized.mock.restore();
   for (const payload of [{}, { mode: 4 }, { mode: 'demo', url: 4 }, { mode: 'demo', model: 4 }]) await assert.rejects(client.call('configureModel', payload), /settings/);
   for (const payload of [{ approved: 'true' }, { approved: true }, { approved: true, id: 'expired' }]) await assert.rejects(client.call('approve', payload), /boolean|waiting/);
   await assert.rejects(client.call('project'), /string/); await assert.rejects(client.call('unknown'), (error: BackendError) => error.status === 404);
@@ -136,6 +138,7 @@ test('fetch compatibility validates methods and JSON and maps sessions, state an
   for (const route of ['/reset', '/stop', '/project', '/explore', '/chat/preview']) assert.equal((await post(route, route === '/project' ? { path: '/workspace' } : turn)).status, 200);
   assert.equal((await post('/approve', { approved: true, id: 'expired' })).status, 404);
   assert.deepEqual(await (await post('/model', { text: '/model' })).json(), { current: { provider: backend.requestProvider(), model: backend.state.model } });
+  assert.deepEqual(await (await post('/context', { contextLength: 4096 })).json(), { ok: true }); assert.equal(backend.state.contextLength, 4096);
   assert.match(await (await post('/chat', turn)).text(), /"type":"tool"/); assert.match(await (await post('/compact')).text(), /context/);
   for (const route of ['/unknown', '/chat', '/compact']) assert.equal((await fetch(route)).status, 404);
   for (const body of ['null', '[]', '4', '{']) assert.equal((await fetch('/reset', { method: 'POST', body })).status, 400);

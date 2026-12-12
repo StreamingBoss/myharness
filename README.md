@@ -465,11 +465,14 @@ MYHARNESS_PROVIDER=gemini MYHARNESS_SESSIONS=/tmp/myharness-demo-sessions \
   npm run headless:ts -- "Read README.md" --tools read_file
 ```
 
-Set `MYHARNESS_MODEL` for another model. Cloud defaults are a working context of
-8,192 tokens and at most 2,048 output tokens, editable in advanced settings or via
-`MYHARNESS_CONTEXT_LENGTH` and `MYHARNESS_MAX_OUTPUT_TOKENS`. The working context
-is the harness budget, separate from the provider's physical limit; output space
-is reserved when checking pressure. Ollama retains metadata discovery and its
+Set `MYHARNESS_MODEL` for another model. The cloud default working context is
+8,192 tokens, set with the slider in the context line or via `MYHARNESS_CONTEXT_LENGTH`.
+The working context is the harness budget, separate from the provider's physical limit.
+The slider stops at the model's maximum when the provider publishes it (Ollama, Anthropic,
+Gemini, OpenRouter, Groq, Mistral) and at 1M otherwise.
+No output limit is sent unless the API requires one: Anthropic gets the model's own
+maximum (128,000 tokens on current models). `MYHARNESS_MAX_OUTPUT_TOKENS` sets a
+limit for every provider; that space is then reserved when checking pressure. Ollama retains metadata discovery and its
 configurable `OLLAMA_URL`. The existing Vertex adapter remains available through
 `MYHARNESS_PROVIDER=vertex` and its Google Cloud environment credentials.
 

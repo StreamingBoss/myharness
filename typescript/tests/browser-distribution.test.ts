@@ -274,13 +274,14 @@ test('static browser distribution runs the backend in a Worker, saves sessions/f
   assert.match(await page.locator('#browser-workspace-label').innerText(), /virtual workspace/);
   assert.equal(await page.locator('#browser-examples').count(), 0);
   assert.equal(await page.getByText('How this version works', { exact: true }).count(), 0);
-  // Advanced holds the budgets and the backend name; MCP import is in the MCP tab. Ollama has a working context but no output budget.
+  // Advanced holds the backend name; MCP import is in the MCP tab. No budget is set there: the working context is the slider
+  // in the context line, and there is no output budget (no limit is sent unless the provider requires one).
   await openAdvanced(page); assert.equal(await page.locator('#settings-drawer #browser-mcp-config-picker').count(), 0);
   assert.match(await page.locator('#settings-advanced').innerText(), /Harness backend: browser Worker/);
-  assert.equal(await page.locator('#browser-context-limit').isVisible(), true); assert.equal(await page.locator('#browser-output-limit').isVisible(), false);
-  assert.match(await page.locator('#browser-budgets-ollama').innerText(), /reserve less memory/); assert.equal(await page.locator('#browser-budgets-hosted').isVisible(), false);
-  assert.equal(await page.locator('#browser-context-limit').inputValue(), '8192'); assert.equal(await page.locator('#browser-output-limit').inputValue(), '2048');
-  assert.match(await page.locator('#browser-token-budgets').textContent() || '', /configured budgets.*not the model’s advertised limits/);
+  assert.equal(await page.locator('#settings-advanced input').count(), 0);
+  // Without a published maximum the slider ends at 1M; the 8,192-token default sits on its 8k stop.
+  assert.equal(await page.locator('#context-limit').isVisible(), true); assert.equal(await page.locator('#context-limit').getAttribute('aria-valuetext'), '8k');
+  assert.deepEqual(await page.locator('#context-ticks span').allInnerTexts(), ['2k', '4k', '8k', '16k', '32k', '64k', '128k', '256k', '512k', '1M']);
   // The badge opens the connection menu; the scripted demo is not offered.
   await openConnect(page);
   assert.equal(await page.locator('#connect-card').isVisible(), true);
@@ -318,8 +319,11 @@ test('static browser distribution runs the backend in a Worker, saves sessions/f
   await openSessions(page); assert.equal(await page.locator('#session-bar #new-session').isVisible(), true);
   await openSettings(page); assert.equal(await page.locator('#settings-drawer #new-session').count(), 0);
   // New Session applies a smaller working context to the connected Ollama model (num_ctx).
-  // New Session applies a smaller working context to the connected Ollama model (num_ctx).
-  await openAdvanced(page); assert.equal(await page.locator('#browser-context-limit').inputValue(), '4096'); await page.locator('#browser-context-limit').fill('2048');
+  // The slider sets a smaller working context for the connected Ollama model (num_ctx): its stops end at the model's
+  // 4,096-token maximum. A new session keeps it.
+  assert.deepEqual(await page.locator('#context-ticks span').allInnerTexts(), ['2k', '4k']); assert.equal(await page.locator('#context-limit').getAttribute('aria-valuetext'), '4k');
+  await page.locator('#context-limit').focus(); await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(() => document.getElementById('context-limit')!.getAttribute('aria-valuetext') === '2k' && document.getElementById('context-meter')!.textContent!.includes('2,048'));
   await openSessions(page); await page.locator('#new-session').click();
   await page.waitForFunction(() => document.getElementById('browser-runtime-status')!.textContent === '');
   await page.waitForFunction(() => document.getElementById('context-meter')!.textContent!.includes('2,048'));

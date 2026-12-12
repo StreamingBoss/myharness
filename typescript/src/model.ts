@@ -6,7 +6,12 @@ import type { ModelTiming } from './timing.js';
 export type Provider = 'demo' | 'ollama' | 'gemini' | 'openai' | 'anthropic' | 'openrouter' | 'groq' | 'mistral' | 'cerebras' | 'custom' | 'vertex';
 export const PROVIDERS: readonly Provider[] = ['demo', 'ollama', 'gemini', 'openai', 'anthropic', 'openrouter', 'groq', 'mistral', 'cerebras', 'custom', 'vertex'];
 export interface ModelOption { id: string; label: string }
-export interface ModelDescription { provider: string; ready: boolean; template: string; parameters: string; model_info?: Record<string, unknown> }
+/** context_window: the model's maximum context in tokens, when the provider publishes it. */
+export interface ModelDescription { provider: string; ready: boolean; template: string; parameters: string; model_info?: Record<string, unknown>; context_window?: number }
+/** The first positive integer among the fields a provider may use for a model's context window, if any. */
+export function contextWindow(...values: unknown[]): number | undefined {
+  return values.find((value): value is number => Number.isSafeInteger(value) && (value as number) > 0);
+}
 export interface ModelUsage { input?: number; output?: number; cached?: number; reasoning?: number }
 export interface ModelResult {
   message: ChatMessage; thinking: string; usage: ModelUsage;

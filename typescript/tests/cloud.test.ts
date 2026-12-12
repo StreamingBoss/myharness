@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CloudAdapter, type CloudProvider } from '../src/cloud.js';
+import { anthropicMaxOutput, CloudAdapter, type CloudProvider } from '../src/cloud.js';
 import { readSSE } from '../src/sse.js';
 import { LegacyModelAdapter, legacyEvents, toolCallProblems, validateCalls } from '../src/model.js';
 import { ProviderRouter, configuredModel, modelConfiguration, providerName } from '../src/providers.js';
@@ -74,6 +74,11 @@ for (const provider of ['gemini', 'openai', 'anthropic'] as const) {
     assert.ok(sent.every(s => !s.url.includes('private-key'))); assert.ok(sent.some(s => JSON.stringify(s.init.headers).includes('private-key')));
     const noTools = { ...input }; delete noTools.tools; assert.ok(!adapter.prepare(noTools).tools);
     const plain: ModelRequest = { ...request(provider), messages: [{ role: 'assistant', content: 'old' }, { role: 'user', content: 'new' }], options: { num_ctx: 8192, num_predict: 30 } }; assert.match(JSON.stringify(adapter.prepare(plain)), /old/);
+    // Only Anthropic requires an output limit: it gets the model's maximum unless one is configured. The others get none.
+    const limit = (body: Record<string, unknown>) => provider === 'anthropic' ? body.max_tokens : provider === 'gemini' ? (body.generation_config as { max_output_tokens?: number } | undefined)?.max_output_tokens : body.max_output_tokens;
+    assert.equal(limit(adapter.prepare(plain)), 30);
+    assert.equal(limit(adapter.prepare(input)), provider === 'anthropic' ? 32000 : undefined);
+    if (provider !== 'anthropic') assert.ok(!('generation_config' in adapter.prepare(input)) && !('max_output_tokens' in adapter.prepare(input)));
     assert.throws(() => adapter.prepare({ ...input, messages: [{ role: 'tool', content: 'x' }] }), /missing its call ID/);
     // Memory written by another model: its turns become text and tool calls with fresh IDs, and the results follow them.
     const converted = adapter.prepare({ ...input, messages: FOREIGN }), history = converted[provider === 'anthropic' ? 'messages' : 'input'];
@@ -241,4 +246,10 @@ test('Gemini documented arguments_delta fragments survive a partial completion r
   assert.deepEqual(toolCallProblems(result.result.message.tool_calls!, TOOLS), [undefined]);
   const replay = adapter.prepare({ ...request(), messages: [result.result.message, { role: 'tool', tool_name: 'read_file', tool_call_id: 'read', content: 'hello' }] });
   assert.match(JSON.stringify(replay), /README.md/);
+});
+
+test('anthropic: the output limit is the model\'s own maximum, with 32,000 for models it does not know', () => {
+  for (const model of ['claude-opus-5-5', 'claude-fable-5-2', 'claude-mythos-5', 'claude-sonnet-4-6', 'claude-haiku-5-5', 'claude-opus-4-8', 'claude-sonnet-5-5-20260101']) assert.equal(anthropicMaxOutput(model), 128000, model);
+  for (const model of ['claude-haiku-4-5', 'claude-haiku-4-5-20251001', 'claude-opus-4-5', 'claude-sonnet-4-5']) assert.equal(anthropicMaxOutput(model), 64000, model);
+  for (const model of ['claude-opus-4-1', 'claude-mythos-preview', 'claude-opus-50', 'other']) assert.equal(anthropicMaxOutput(model), 32000, model);
 });
