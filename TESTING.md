@@ -146,14 +146,17 @@ memory, compact and cancel. Use ephemeral ports or 5001, never 5000.
 
 `connect-backend.test.ts` checks, without a UI, that the browser backend reports
 `model_connected` only after a real model is chosen, that a key is not stored
-and a cloud session is not connected after a reload, and that "reconnect
-automatically" keeps the connection and key in one settings entry, restores it on
-opening and deletes it when switched off or forgotten.
-`connect-card.test.ts` drives the card's view controller with a scripted client:
-both paths, the Ollama help with this page's origin, failures, stale model lists
-and dismissal. `browser-distribution.test.ts` runs the same flow in Chromium
-against the built page, including that the page contacts no model service before
-the user chooses one and that the key is absent from IndexedDB.
+and a cloud session is not connected after a reload, and that the keychain keeps
+several providers in memory, stores them only with "Remember keys" on, never shows
+a whole key, reorders, hides, refreshes and forgets them, moves the 0.1.2
+`auto-reconnect` entry into itself, and answers `/model`. `model-command.test.ts`
+covers the `/model` parser and the matching rules (exact ID, unique part, vendor
+prefixes, provider order). `connect-card.test.ts` drives the menu's view controller
+with a scripted client: adding keys, the Ollama help with this page's origin,
+failures, stale answers, saved-key rows, filters, Refresh and dismissal.
+`browser-distribution.test.ts` runs the same flow in Chromium against the built
+page, including `/model` in the chat, that the page contacts no model service before
+the user chooses one and that keys are absent from IndexedDB unless remembered.
 
 `token-helper.test.ts` checks the TypeScript side of the tokenizer helper
 without a UI, against `helper-fixture.ts`, a scripted stand-in that speaks the

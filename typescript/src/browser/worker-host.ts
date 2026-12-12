@@ -73,7 +73,13 @@ export class WorkerHost {
         case 'configureModel':
         case 'configureModelAndNewSession': await backend.configureModel(modelConfiguration(payload), action === 'configureModelAndNewSession'); value = { ok: true }; break;
         case 'forgetApiKey': await backend.forgetApiKey(); value = { ok: true }; break;
-        case 'setAutoReconnect': await backend.setAutoReconnect(payload.enabled === true); value = { ok: true }; break;
+        case 'addKey': value = await backend.addKey(modelConfiguration(payload)); break;
+        case 'refreshModels': value = await backend.refreshModels(); break;
+        case 'forgetKey': await backend.forgetKey(String(payload.provider)); value = { ok: true }; break;
+        case 'forgetAllKeys': await backend.forgetAllKeys(); value = { ok: true }; break;
+        case 'setRememberKeys': await backend.setRememberKeys(payload.enabled === true); value = { ok: true }; break;
+        case 'setProviderView': await backend.setProviderView(payload); value = { ok: true }; break;
+        case 'modelCommand': value = await backend.modelCommand(String(payload.text ?? '')); break;
         case 'mcp': value = backend.mcpStatus(); break;
         case 'mcpConfiguration': value = await backend.mcpConfiguration(); break;
         case 'addMcp': value = await backend.addMcp(payload); break;

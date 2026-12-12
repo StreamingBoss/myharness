@@ -172,7 +172,8 @@ DOM or Worker; native Chromium tests also execute the packaged Worker without UI
 RPC actions include `bootstrap`, `chat`, `compact`, `approve`, `stop`, `reset`,
 `explore`, `project`, `browse`, `sessions`, `newSession`, `getSession`,
 `patchSession`, `renameSession`, `deleteSession`, `activateSession`, `importSession`, `importProject`,
-`exportProject`, `attachLocalFolder`, `configureModel`, `setAutoReconnect`, `tokenize`, `mcp`,
+`exportProject`, `attachLocalFolder`, `configureModel`, `addKey`, `refreshModels`, `forgetKey`,
+`forgetAllKeys`, `setRememberKeys`, `setProviderView`, `modelCommand`, `tokenize`, `mcp`,
 `reloadMcp`, `addMcp`, `configureMcp`, `mcpRegistry` and `previewMcp`.
 Streams return the same structured core events. Ending a stream cancels its turn.
 An unanswered approval always denies on timeout or cancellation.
@@ -308,12 +309,16 @@ requires idle configuration and starts a new session for changed selections.
 The browser edition has one page. `BrowserHarness.bootstrap` reports
 `model_connected`: true once `configureModel` has succeeded for a real provider
 and that provider can be called now. The backend stores that a model was chosen.
-It stores a credential only while the user switches on "reconnect automatically"
-(`setAutoReconnect`, settings entry `auto-reconnect`, never a session or export) and
-then reconnects on opening; otherwise a cloud provider is not connected again after a
-reload while a chosen Ollama model is. `typescript/ui/connect-card.ts` is a view
-controller: the connection menu, opened from the model badge, which forwards
-`listModels`, `configureModel`, `setAutoReconnect` and `bootstrap`. It makes no harness
+Its keychain holds every provider the user added (key or address, and the models it
+listed) in Worker memory, and stores keys only while the user switches on "Remember keys in
+this browser" (`setRememberKeys`, settings entry `keychain`, never a session or export); it
+then reconnects the last model on opening. Otherwise a cloud provider is not connected again
+after a reload while a chosen Ollama model is. `bootstrap` shows keys masked only.
+`/model <name>[:<provider>]` (`model-command.ts`) picks the first provider, in the user's
+order, that lists the name. `typescript/ui/connect-card.ts` is a view controller: the
+connection menu, opened from the model badge, which forwards `addKey`, `refreshModels`,
+`forgetKey`, `forgetAllKeys`, `setRememberKeys`, `setProviderView`, `configureModel` and
+`bootstrap`. It makes no harness
 decision and is not needed to run the backend. Nothing contacts a model service
 until the user chooses one.
 

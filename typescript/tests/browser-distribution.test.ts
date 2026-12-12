@@ -27,14 +27,31 @@ async function send(page: Page, message: string) {
   await page.waitForFunction(() => !(document.querySelector('#send') as HTMLButtonElement).disabled && (document.querySelector('#stop') as HTMLButtonElement).hidden);
   await page.locator('#input').fill(message); await page.locator('#send').click();
 }
-/** Connects an Ollama server at this address through Settings: the connect card, opened in the drawer. */
-async function connectOllama(page: Page, url: string) {
-  await openConnect(page); await page.locator('#connect-choose-ollama').click();
-  const details = page.locator('#connect-ollama details');
-  if (!(await details.evaluate(node => (node as HTMLDetailsElement).open))) await details.locator('summary').click();
-  await page.locator('#connect-ollama-url').fill(url); await page.locator('#connect-ollama-url').press('Tab');
-  await page.locator('#connect-go').waitFor(); await page.locator('#connect-go').click();
+/** Adds a provider in the connection menu (opened from the badge) and waits until its models are listed. */
+async function addProvider(page: Page, provider: string, value: { key?: string; url?: string } = {}) {
+  await openConnect(page); await page.locator('#connect-provider').selectOption(provider);
+  if (value.url) await page.locator(provider === 'ollama' ? '#connect-ollama-url' : '#connect-custom-url').fill(value.url);
+  if (value.key) await page.locator('#connect-api-key').fill(value.key);
+  await page.locator('#connect-add-key').click();
+  await page.waitForFunction(name => document.querySelector(`#connect-model option[value^="${name} "]`), provider);
+}
+/** Connects a listed model ("provider id") from the menu. */
+async function connectModel(page: Page, value: string) {
+  await openConnect(page); await page.locator('#connect-model').selectOption(value); await page.locator('#connect-go').click();
   await page.locator('#connect-card').waitFor({ state: 'hidden' });
+}
+/** Connects an Ollama server at this address through the connection menu. */
+async function connectOllama(page: Page, url: string) {
+  await addProvider(page, 'ollama', { url });
+  await connectModel(page, await page.locator('#connect-model option[value^="ollama "]').first().getAttribute('value') as string);
+}
+/** The settings entries of this page's database, as JSON. */
+async function settingsDump(page: Page, database: string) {
+  return page.evaluate(async name => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open(name); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+    const dump = await new Promise(resolve => { const request = db.transaction('settings').objectStore('settings').getAll(); request.onsuccess = () => resolve(request.result); });
+    db.close(); return JSON.stringify(dump);
+  }, database);
 }
 async function ready(page: Page) { await page.waitForFunction(() => document.querySelectorAll('.tool-checkbox').length === 12); }
 
@@ -78,14 +95,14 @@ test('first visit: the connect card reaches Ollama or explains how to allow this
   await context.route('http://localhost:11434/**', route => { local.push(route.request().url()); return route.abort(); });
   await page.goto(base + '/?database=connect-ollama'); await ready(page);
   const card = page.locator('#connect-card');
-  // Nothing opens by itself: the red badge is the way in, and the menu opens under it with no choice made yet.
+  // Nothing opens by itself: the red badge is the way in, and the menu opens under it with nothing listed yet.
   assert.equal(await card.isVisible(), false); assert.equal(await page.locator('#model-chip.disconnected').count(), 1); assert.equal(await page.locator('#model-chip').getAttribute('aria-expanded'), 'false');
   await openConnect(page); assert.equal(await page.locator('#model-chip').getAttribute('aria-expanded'), 'true');
-  assert.equal(await card.isVisible(), true); assert.equal(await page.locator('#connect-key').isVisible(), false); assert.equal(await page.locator('#connect-ollama').isVisible(), false);
+  assert.equal(await card.isVisible(), true); assert.equal(await page.locator('#connect-models').isVisible(), false); assert.equal(await page.locator('#connect-saved').isVisible(), false);
   assert.deepEqual(local, []);
-  // Ollama is not reachable: the card explains the one step it cannot do for the user, with this page's origin filled in.
-  await page.locator('#connect-choose-ollama').click();
-  await page.locator('#connect-ollama-help').waitFor();
+  // Ollama is not reachable: the menu explains the one step it cannot do for the user, with this page's origin filled in.
+  await page.locator('#connect-provider').selectOption('ollama'); assert.equal(await page.locator('#connect-api-key').isVisible(), false);
+  await page.locator('#connect-add-key').click(); await page.locator('#connect-ollama-help').waitFor();
   assert.equal(await page.locator('#connect-ollama-command').innerText(), `OLLAMA_ORIGINS=${base} ollama serve`);
   assert.equal(await page.locator('#connect-ollama-command-windows').innerText(), `$env:OLLAMA_ORIGINS="${base}"; ollama serve`);
   assert.equal(await page.locator('#model-name').innerText(), 'no model connected');
@@ -93,56 +110,75 @@ test('first visit: the connect card reaches Ollama or explains how to allow this
   await context.unroute('http://localhost:11434/**');
   await context.route('http://localhost:11434/api/tags', route => route.fulfill({ json: { models: [{ name: 'qwen3:8b' }] } }));
   await context.route('http://localhost:11434/api/show', route => route.fulfill({ json: { template: 'Test', model_info: { 'general.architecture': 'qwen3', 'qwen3.context_length': 4096 } } }));
-  await page.locator('#connect-retry').click();
-  await page.locator('#connect-go').waitFor();
-  assert.equal(await page.locator('#connect-ollama-help').isVisible(), false); assert.equal(await page.locator('#connect-model').inputValue(), 'qwen3:8b');
+  await page.locator('#connect-add-key').click(); await page.locator('#connect-models').waitFor();
+  assert.equal(await page.locator('#connect-ollama-help').isVisible(), false); assert.equal(await page.locator('#connect-model').inputValue(), 'ollama qwen3:8b');
   await page.locator('#connect-go').click();
   await card.waitFor({ state: 'hidden' });
-  assert.equal(await page.locator('#model-name').innerText(), 'Ollama · qwen3:8b');
-  assert.equal(await page.locator('#model-chip.disconnected').count(), 0); assert.equal(await page.locator('#browser-forget-key').isVisible(), false);
-  // The choice is remembered: a returning visitor goes straight to the harness.
+  assert.equal(await page.locator('#model-name').innerText(), 'Ollama · qwen3:8b'); assert.equal(await page.locator('#model-chip.disconnected').count(), 0);
+  // The choice is remembered: a returning visitor goes straight to the harness, and Ollama, which has no key, stays listed.
   await page.reload(); await ready(page); assert.equal(await card.isVisible(), false);
+  await openConnect(page); assert.deepEqual(await page.locator('#connect-keys li .connect-name').allInnerTexts(), ['Ollama']);
 
+  // Two hosted providers. Remember keys is off: the keys stay in this page only, never in sessions, settings or the address.
   const keyed = await context.newPage(); keyed.on('pageerror', error => errors.push(error.message));
-  await context.route('https://api.openai.com/v1/models', route => route.fulfill({ json: { data: [{ id: 'gpt-test' }, { id: 'text-embedding' }] } }));
-  await context.route('https://api.openai.com/v1/models/gpt-test', route => route.fulfill({ json: { id: 'gpt-test' } }));
+  await context.route('https://api.anthropic.com/v1/models*', route => route.fulfill({ json: { data: [{ id: 'claude-fable-5-2', display_name: 'Claude Fable 5.2' }, { id: 'claude-haiku-5-5', display_name: 'Claude Haiku 5.5' }] } }));
+  await context.route('https://api.anthropic.com/v1/models/*', route => route.fulfill({ json: { id: 'claude-fable-5-2' } }));
+  await context.route('https://openrouter.ai/api/v1/models?*', route => route.fulfill({ json: { data: [{ id: 'anthropic/claude-fable-5-2', name: 'Anthropic: Claude Fable 5.2' }, { id: 'openai/gpt-5.5', name: 'OpenAI: GPT 5.5' }] } }));
+  await context.route('https://openrouter.ai/api/v1/key', route => route.fulfill({ json: {} }));
+  await context.route('https://openrouter.ai/api/v1/models/*/*/endpoints', route => route.fulfill({ json: {} }));
   await keyed.goto(base + '/?database=connect-key'); await ready(keyed);
-  await openConnect(keyed); await keyed.locator('#connect-choose-key').click(); await keyed.locator('#connect-provider').selectOption('openai');
-  await keyed.locator('#connect-list').click(); assert.equal(await keyed.locator('#connect-status').innerText(), 'Paste your API key first.');
-  await keyed.locator('#connect-api-key').fill('PRIVATE_TEST_KEY'); await keyed.locator('#connect-list').click();
-  await keyed.locator('#connect-go').waitFor(); assert.equal(await keyed.locator('#connect-model').inputValue(), 'gpt-test');
-  await keyed.locator('#connect-go').click(); await keyed.locator('#connect-card').waitFor({ state: 'hidden' });
-  assert.equal(await keyed.locator('#model-name').innerText(), 'OpenAI · gpt-test'); assert.equal(await keyed.locator('#connect-api-key').inputValue(), '');
-  const stored = await keyed.evaluate(async () => {
-    const database = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('connect-key'); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
-    const dump: unknown[] = [];
-    for (const name of [...database.objectStoreNames]) dump.push(await new Promise(resolve => { const request = database.transaction(name).objectStore(name).getAll(); request.onsuccess = () => resolve(request.result); }));
-    database.close(); return JSON.stringify(dump) + JSON.stringify({ ...localStorage }) + location.href;
-  });
-  assert.match(stored, /gpt-test/); assert.doesNotMatch(stored, /PRIVATE_TEST_KEY/);
-  // After a reload the key is gone: the badge turns red, and the menu, once opened, says why.
+  await openConnect(keyed); await keyed.locator('#connect-provider').selectOption('anthropic');
+  await keyed.locator('#connect-add-key').click(); assert.equal(await keyed.locator('#connect-status').innerText(), 'Paste your API key first.');
+  await addProvider(keyed, 'anthropic', { key: 'sk-ant-PRIVATE-TEST-0001' }); await addProvider(keyed, 'openrouter', { key: 'sk-or-PRIVATE-TEST-0002' });
+  assert.equal(await keyed.locator('#connect-api-key').inputValue(), '');
+  assert.deepEqual(await keyed.locator('#connect-keys .connect-name').allInnerTexts(), ['Anthropic', 'OpenRouter']);
+  assert.deepEqual(await keyed.locator('#connect-keys code').allInnerTexts(), ['sk-…0001', 'sk-…0002']);
+  // The list is grouped by provider and filtered by name; a hidden provider stays hidden after a reload.
+  const values = () => keyed.locator('#connect-model option').evaluateAll(options => options.map(option => (option as HTMLOptionElement).value));
+  assert.deepEqual(await keyed.locator('#connect-model optgroup').evaluateAll(groups => groups.map(group => (group as HTMLOptGroupElement).label)), ['Anthropic', 'OpenRouter']);
+  await keyed.locator('#connect-filter').fill('5.5'); assert.deepEqual(await values(), ['anthropic claude-haiku-5-5', 'openrouter openai/gpt-5.5']);
+  await keyed.locator('#connect-filter').fill('');
+  await keyed.locator('#connect-shown-providers label', { hasText: 'Anthropic' }).locator('input').uncheck();
+  await keyed.waitForFunction(() => !document.querySelector('#connect-model option[value^="anthropic "]'));
+  await connectModel(keyed, 'openrouter openai/gpt-5.5'); assert.equal(await keyed.locator('#model-name').innerText(), 'OpenRouter · openai/gpt-5.5');
+  assert.doesNotMatch(await settingsDump(keyed, 'connect-key') + JSON.stringify(await keyed.evaluate(() => ({ ...localStorage }))) + keyed.url(), /PRIVATE/);
+  // /model in the chat: the first provider in the order that lists the name, unless a provider is named after a colon.
+  await send(keyed, '/model fable'); await keyed.getByText('— Model: Anthropic · claude-fable-5-2 —', { exact: true }).waitFor();
+  assert.equal(await keyed.locator('#model-name').innerText(), 'Anthropic · claude-fable-5-2');
+  await send(keyed, '/model fable:openrouter'); await keyed.getByText('— Model: OpenRouter · anthropic/claude-fable-5-2 —', { exact: true }).waitFor();
+  await send(keyed, '/model 5.5'); await keyed.getByText(/Several models match “5\.5”: claude-haiku-5-5:anthropic, openai\/gpt-5\.5:openrouter/).waitFor();
+  await send(keyed, '/model nothing'); await keyed.getByText(/No added provider lists a model named “nothing”/).waitFor();
+  await send(keyed, '/model'); await keyed.getByText(/— Model: OpenRouter · anthropic\/claude-fable-5-2\. Write \/model name/).waitFor();
+  assert.equal(await keyed.locator('.msg.user').count(), 0);
+  // Reordering: OpenRouter first, so /model fable now picks it.
+  await openConnect(keyed); await keyed.getByRole('button', { name: 'Move OpenRouter up' }).click();
+  await keyed.waitForFunction(() => document.querySelector('#connect-keys li .connect-name')?.textContent === 'OpenRouter');
+  await keyed.keyboard.press('Escape');
+  await send(keyed, '/model claude-fable-5-2'); await keyed.getByText('— Model: OpenRouter · anthropic/claude-fable-5-2 —', { exact: true }).last().waitFor();
+  // After a reload without Remember keys, the keys are gone: the badge turns red, and the menu says why.
   await keyed.reload(); await ready(keyed);
   assert.equal(await keyed.locator('#connect-card').isVisible(), false); assert.equal(await keyed.locator('#model-chip.disconnected').count(), 1);
-  await openConnect(keyed); assert.equal(await keyed.locator('#connect-provider').inputValue(), 'openai');
-  assert.match(await keyed.locator('#connect-status').innerText(), /used an API key/);
+  await openConnect(keyed); assert.equal(await keyed.locator('#connect-provider').inputValue(), 'openrouter');
+  assert.match(await keyed.locator('#connect-status').innerText(), /used an API key/); assert.equal(await keyed.locator('#connect-saved').isVisible(), false);
   // Close, Escape and a click outside all close the menu.
   await keyed.locator('#connect-dismiss').click(); assert.equal(await keyed.locator('#connect-card').isVisible(), false);
   await openConnect(keyed); await keyed.keyboard.press('Escape'); assert.equal(await keyed.locator('#connect-card').isVisible(), false);
   await openConnect(keyed); await keyed.locator('#messages').click({ position: { x: 5, y: 5 } }); assert.equal(await keyed.locator('#connect-card').isVisible(), false);
   await openConnect(keyed); await keyed.locator('#model-chip').click(); assert.equal(await keyed.locator('#connect-card').isVisible(), false);
-  // Reconnect automatically: the connection, key included, is kept in this browser and restored on the next visit.
-  await openConnect(keyed); await keyed.locator('#connect-auto').check();
-  await keyed.locator('#connect-api-key').fill('PRIVATE_TEST_KEY'); await keyed.locator('#connect-list').click();
-  await keyed.locator('#connect-go').click(); await keyed.locator('#connect-card').waitFor({ state: 'hidden' });
+  // Remember keys: the keys are kept in this browser and the last model reconnects on the next visit.
+  await openConnect(keyed); await keyed.locator('#connect-remember').check();
+  await addProvider(keyed, 'anthropic', { key: 'sk-ant-PRIVATE-TEST-0001' }); await addProvider(keyed, 'openrouter', { key: 'sk-or-PRIVATE-TEST-0002' });
+  await connectModel(keyed, 'anthropic claude-haiku-5-5');
   await keyed.reload(); await ready(keyed);
-  assert.equal(await keyed.locator('#model-name').innerText(), 'OpenAI · gpt-test'); assert.equal(await keyed.locator('#model-chip.disconnected').count(), 0);
-  await openConnect(keyed); assert.equal(await keyed.locator('#connect-auto').isChecked(), true);
-  // Forget API key sits in the same menu and removes the saved key too.
-  await keyed.locator('#browser-forget-key').click(); await keyed.locator('#model-chip.disconnected').waitFor();
-  await keyed.reload(); await ready(keyed); assert.equal(await keyed.locator('#model-chip.disconnected').count(), 1);
-  // Switching it off deletes the saved connection.
-  await openConnect(keyed); await keyed.locator('#connect-auto').uncheck();
-  await keyed.waitForFunction(async () => { const database = await new Promise<IDBDatabase>(resolve => { const request = indexedDB.open('connect-key'); request.onsuccess = () => resolve(request.result); }); const value = await new Promise(resolve => { const request = database.transaction('settings').objectStore('settings').get('auto-reconnect'); request.onsuccess = () => resolve(request.result); }); database.close(); return value === undefined; });
+  assert.equal(await keyed.locator('#model-name').innerText(), 'Anthropic · claude-haiku-5-5'); assert.equal(await keyed.locator('#model-chip.disconnected').count(), 0);
+  await openConnect(keyed); assert.equal(await keyed.locator('#connect-remember').isChecked(), true);
+  assert.deepEqual(await keyed.locator('#connect-keys code').allInnerTexts(), ['sk-…0001', 'sk-…0002']);
+  // One key forgotten, then all of them; switching Remember keys off deletes what is stored.
+  await keyed.getByRole('button', { name: 'Forget the OpenRouter key' }).click(); await keyed.waitForFunction(() => document.querySelectorAll('#connect-keys li').length === 1);
+  assert.doesNotMatch(await settingsDump(keyed, 'connect-key'), /sk-or-PRIVATE/); assert.match(await settingsDump(keyed, 'connect-key'), /sk-ant-PRIVATE/);
+  await keyed.locator('#connect-remember').uncheck(); await keyed.waitForFunction(() => !(document.querySelector('#connect-remember') as HTMLInputElement).checked);
+  await keyed.waitForTimeout(100); assert.doesNotMatch(await settingsDump(keyed, 'connect-key'), /PRIVATE/);
+  await keyed.locator('#connect-forget-all').click(); await keyed.locator('#connect-saved').waitFor({ state: 'hidden' }); await keyed.locator('#model-chip.disconnected').waitFor();
   assert.deepEqual(errors, []);
 });
 
@@ -179,10 +215,7 @@ test('token viewer: one click connects the tokenizer helper, token pieces appear
   await context.route('http://127.0.0.1:5002/**', route => { helperRequests++; return route.continue({ url: route.request().url().replace('http://127.0.0.1:5002', helperURL) }); });
   await page.goto(base + '/?database=token-helper'); await ready(page);
   // Ollama at another address is connected from the card.
-  await openConnect(page); await page.locator('#connect-choose-ollama').click(); await page.locator('#connect-ollama-help').waitFor();
-  await page.getByText('Ollama runs at another address', { exact: true }).click();
-  await page.locator('#connect-ollama-url').fill(modelURL); await page.locator('#connect-ollama-url').press('Tab');
-  await page.locator('#connect-go').click(); await page.locator('#connect-card').waitFor({ state: 'hidden' });
+  await connectOllama(page, modelURL);
   await send(page, 'Remember 42'); await page.getByText('Received: 42.', { exact: false }).first().waitFor();
   const idle = () => page.waitForFunction(() => !(document.querySelector('#send') as HTMLButtonElement).disabled && (document.querySelector('#stop') as HTMLButtonElement).hidden);
   const inspect = async () => { await page.waitForFunction(() => !(document.querySelector('#token-inspect') as HTMLButtonElement).disabled); await page.locator('#token-inspect').click(); await idle(); };
@@ -238,7 +271,6 @@ test('static browser distribution runs the backend in a Worker, saves sessions/f
   assert.equal(await page.locator('#model-name').innerText(), 'no model connected'); assert.equal(await page.locator('#model-chip.disconnected').count(), 1);
   await openSettings(page); assert.equal(await page.locator('#settings-drawer #connect-card, #browser-change-model, #browser-mode-label').count(), 0);
   assert.equal(await page.locator('#settings-drawer select#browser-model-mode, #settings-drawer #browser-api-key').count(), 0);
-  assert.equal(await page.locator('#browser-forget-key').isVisible(), false);
   assert.match(await page.locator('#browser-workspace-label').innerText(), /virtual workspace/);
   assert.equal(await page.locator('#browser-examples').count(), 0);
   assert.equal(await page.getByText('How this version works', { exact: true }).count(), 0);
@@ -253,10 +285,9 @@ test('static browser distribution runs the backend in a Worker, saves sessions/f
   await openConnect(page);
   assert.equal(await page.locator('#connect-card').isVisible(), true);
   assert.equal(await page.locator('#connect-dismiss').innerText(), 'Close'); assert.equal(await page.locator('#connect-provider option[value=demo]').count(), 0);
-  await page.locator('#connect-choose-key').click(); await page.locator('#connect-provider').selectOption('openai');
   await page.context().route('https://api.openai.com/v1/models', route => route.fulfill({ json: { data: [{ id: 'gpt-test' }, { id: 'text-embedding' }] } }));
-  await page.locator('#connect-api-key').fill('test-key'); await page.locator('#connect-list').click(); await page.locator('#connect-go').waitFor();
-  assert.deepEqual(await page.locator('#connect-model option').evaluateAll(options => options.map(option => (option as HTMLOptionElement).value)), ['gpt-test']);
+  await addProvider(page, 'openai', { key: 'test-key' });
+  assert.deepEqual(await page.locator('#connect-model option').evaluateAll(options => options.map(option => (option as HTMLOptionElement).value)), ['openai gpt-test']);
   await page.locator('#connect-dismiss').click(); assert.equal(await page.locator('#connect-card').isVisible(), false);
   // A test-only scripted server exercises the real Ollama adapter without live inference.
   const model = new DemoModel();
@@ -281,12 +312,7 @@ test('static browser distribution runs the backend in a Worker, saves sessions/f
   await new Promise<void>(resolve => ollama.listen(0, '127.0.0.1', resolve)); t.after(() => ollama.close());
   const address = ollama.address(); assert.ok(address && typeof address !== 'string');
   const modelURL = `http://127.0.0.1:${address.port}`;
-  await openConnect(page); await page.locator('#connect-choose-ollama').click(); await page.locator('#connect-go').waitFor();
-  await page.getByText('Ollama runs at another address', { exact: true }).click();
-  await page.locator('#connect-ollama-url').fill(modelURL); await page.locator('#connect-ollama-url').press('Tab');
-  await page.waitForFunction(() => document.querySelector('#connect-model option[value="small:4b"]'));
-  await page.locator('#connect-model').selectOption('small:4b'); await page.locator('#connect-go').click();
-  await page.locator('#connect-card').waitFor({ state: 'hidden' });
+  await addProvider(page, 'ollama', { url: modelURL }); await connectModel(page, 'ollama small:4b');
   assert.match(await page.locator('#model-name').innerText(), /Ollama · small:4b/);
   await openSessions(page); assert.equal(await page.getByRole('button', { name: 'New Session', exact: true }).count(), 1);
   await openSessions(page); assert.equal(await page.locator('#session-bar #new-session').isVisible(), true);

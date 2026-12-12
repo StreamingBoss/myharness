@@ -602,8 +602,15 @@ html, body { overflow: hidden; }
 #connect-card .note { font-size: 12px; }
 #connect-card button:not(#connect-dismiss) { padding: 3px 10px; }
 #connect-card p { margin: 0; }
-.connect-choices { display: flex; flex-wrap: wrap; gap: 6px; }
-.connect-choices button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+#connect-api-key, #connect-custom-url, #connect-ollama-url, #connect-filter { flex: 1 1 10em; }
+#connect-keys { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; flex-basis: 100%; }
+#connect-keys li { display: flex; align-items: center; gap: 6px; }
+#connect-keys .connect-name { min-width: 7em; }
+#connect-keys code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); font: 12px ui-monospace, monospace; }
+#connect-card #connect-keys button { padding: 0 7px; min-width: 26px; }
+#connect-shown-providers { display: flex; flex-wrap: wrap; gap: 4px 12px; flex-basis: 100%; }
+#connect-shown-providers label { gap: 4px; font-size: 12px; color: var(--fg-muted); }
+#connect-model { flex-basis: 100%; }
 .connect-step { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
 .connect-step label { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .connect-step input, .connect-step select { font: inherit; padding: 3px 6px; border: 1px solid var(--input-border); border-radius: 6px; background: var(--input-bg); color: var(--fg); min-width: 0; max-width: 100%; }

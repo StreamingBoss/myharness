@@ -65,8 +65,18 @@ test('Worker transport exposes the complete backend session/project/model lifecy
   const listing = t.mock.method(backend, 'listModels', async (value: { provider?: string }) => { assert.equal(value.provider, 'ollama'); return [{ id: 'installed', label: 'Installed' }]; });
   assert.deepEqual(await client.call('listModels', { provider: 'ollama' }), [{ id: 'installed', label: 'Installed' }]); listing.mock.restore();
   await client.call('forgetApiKey');
-  await client.call('setAutoReconnect', { enabled: true }); assert.equal((await client.call('bootstrap') as { auto_reconnect: boolean }).auto_reconnect, true);
-  await client.call('setAutoReconnect'); assert.equal((await client.call('bootstrap') as { auto_reconnect: boolean }).auto_reconnect, false);
+  await client.call('setRememberKeys', { enabled: true }); assert.equal((await client.call('bootstrap') as { remember_keys: boolean }).remember_keys, true);
+  await client.call('setRememberKeys'); assert.equal((await client.call('bootstrap') as { remember_keys: boolean }).remember_keys, false);
+  // The keychain actions reach the backend with their payloads.
+  const keychain = (name: 'addKey' | 'refreshModels' | 'forgetKey' | 'forgetAllKeys' | 'setProviderView' | 'modelCommand', value: unknown) => t.mock.method(backend, name, async () => value);
+  const added = keychain('addKey', [{ id: 'm', label: 'M' }]); assert.deepEqual(await client.call('addKey', { provider: 'openai', apiKey: 'K' }), [{ id: 'm', label: 'M' }]);
+  assert.deepEqual(added.mock.calls[0]!.arguments, [{ provider: 'openai', apiKey: 'K' }]); await assert.rejects(client.call('addKey', { provider: 4 }), /settings/);
+  keychain('refreshModels', { failed: [] }); assert.deepEqual(await client.call('refreshModels'), { failed: [] });
+  const forgot = keychain('forgetKey', undefined); assert.deepEqual(await client.call('forgetKey', { provider: 'openai' }), { ok: true }); assert.deepEqual(forgot.mock.calls[0]!.arguments, ['openai']);
+  keychain('forgetAllKeys', undefined); assert.deepEqual(await client.call('forgetAllKeys'), { ok: true });
+  const view = keychain('setProviderView', undefined); assert.deepEqual(await client.call('setProviderView', { order: ['openai'] }), { ok: true }); assert.deepEqual(view.mock.calls[0]!.arguments, [{ order: ['openai'] }]);
+  const command = keychain('modelCommand', { current: {} }); assert.deepEqual(await client.call('modelCommand', { text: '/model' }), { current: {} }); await client.call('modelCommand');
+  assert.deepEqual(command.mock.calls.map(call => call.arguments), [['/model'], ['']]);
   for (const payload of [{}, { mode: 4 }, { mode: 'demo', url: 4 }, { mode: 'demo', model: 4 }]) await assert.rejects(client.call('configureModel', payload), /settings/);
   for (const payload of [{ approved: 'true' }, { approved: true }, { approved: true, id: 'expired' }]) await assert.rejects(client.call('approve', payload), /boolean|waiting/);
   await assert.rejects(client.call('project'), /string/); await assert.rejects(client.call('unknown'), (error: BackendError) => error.status === 404);
@@ -125,6 +135,7 @@ test('fetch compatibility validates methods and JSON and maps sessions, state an
   assert.equal((await fetch('/sessions/replay')).status, 404);
   for (const route of ['/reset', '/stop', '/project', '/explore', '/chat/preview']) assert.equal((await post(route, route === '/project' ? { path: '/workspace' } : turn)).status, 200);
   assert.equal((await post('/approve', { approved: true, id: 'expired' })).status, 404);
+  assert.deepEqual(await (await post('/model', { text: '/model' })).json(), { current: { provider: backend.requestProvider(), model: backend.state.model } });
   assert.match(await (await post('/chat', turn)).text(), /"type":"tool"/); assert.match(await (await post('/compact')).text(), /context/);
   for (const route of ['/unknown', '/chat', '/compact']) assert.equal((await fetch(route)).status, 404);
   for (const body of ['null', '[]', '4', '{']) assert.equal((await fetch('/reset', { method: 'POST', body })).status, 400);

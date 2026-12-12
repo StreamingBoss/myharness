@@ -4,7 +4,8 @@ import type { PromptTokenizer } from '../llama-tokenizer.js';
 import type { OrchestrationLimits } from '../orchestration-limits.js';
 import { CloudAdapter } from '../cloud.js';
 import { ChatCompletionsAdapter } from '../chat-completions.js';
-import type { ModelOption } from '../model.js';
+import type { ModelOption, Provider } from '../model.js';
+import { findModel, parseModelCommand } from '../model-command.js';
 import { ProviderRouter, modelConfiguration, providerName, type ModelConfiguration } from '../providers.js';
 import { DemoModel } from './demo.js';
 import { Harness, BackendError, type ModelPort } from '../harness.js';
@@ -40,14 +41,26 @@ export interface BrowserOptions {
 interface McpConfigHolder { value?: unknown }
 type ResolvedBrowserOptions = BrowserOptions & Required<Pick<BrowserOptions, 'allowSubagents' | 'childTools' | 'childRoutes'>>;
 
+/** Settings entry of the keychain: the providers the user added, their models, and the last connection. */
+const KEYCHAIN = 'keychain';
+/** The single saved connection of version 0.1.2, read once and moved into the keychain. */
+const OLD_RECONNECT = 'auto-reconnect';
+/** One provider the user added: its key or server address, and the models it listed. */
+interface KeyEntry { apiKey?: string; url?: string; models: ModelOption[] }
+/**
+ * Keys live in Worker memory; with `remember` on they are also stored in this browser (unencrypted IndexedDB), never in a session or
+ * an export. `order` ranks the providers (the first one that has a model wins for /model); `hidden` providers are left out of the
+ * menu's model list. `last` is the connection restored when the page opens, without credentials, which come from `providers`.
+ */
+interface Keychain { remember: boolean; providers: Partial<Record<Provider, KeyEntry>>; order: Provider[]; hidden: Provider[]; last?: ModelConfiguration }
+/** Enough of a key to recognise it, never enough to use it. */
+const mask = (key: string) => key.length >= 16 ? key.slice(0, 3) + '…' + key.slice(-4) : '…';
+
 /** Complete browser backend. It runs directly or in a Worker, without a page. */
-/** Settings entry of "reconnect automatically": present while it is on, with the connection to restore once one was made. */
-const AUTO_RECONNECT = 'auto-reconnect';
 
 export class BrowserHarness extends Harness {
   private runtime!: RuntimePort;
-  /** Keys and server addresses given in this page load, by provider: what a saved connection is written from. */
-  private readonly credentials = new Map<string, { apiKey?: string; url?: string }>();
+  private keychain: Keychain = { remember: false, providers: {}, order: [], hidden: [] };
   /** Optional tokenizer helper on this computer. `helperEndpoint` is the remembered choice; `helper` the live connection. */
   private helper: TokenHelperClient | undefined;
   private helperEndpoint: string | undefined;
@@ -111,10 +124,28 @@ export class BrowserHarness extends Harness {
       await options.storage.put('settings', 'model-connected', false);
       await harness.newSession();
     }
-    const reconnect = await options.storage.get<{ connection?: ModelConfiguration }>('settings', AUTO_RECONNECT);
-    if (reconnect?.connection) {
-      // "Reconnect automatically": when the provider cannot be reached now, the page reports no model connected and the saved connection stays.
-      try { await harness.configureModel(reconnect.connection); } catch { /* reported by bootstrap as not connected */ }
+    const stored = await options.storage.get<Keychain>('settings', KEYCHAIN);
+    if (stored) harness.keychain = stored;
+    else {
+      const old = await options.storage.get<{ connection?: ModelConfiguration }>('settings', OLD_RECONNECT);
+      if (old) {
+        harness.keychain = { remember: true, providers: {}, order: [], hidden: [] };
+        if (old.connection?.provider) {
+          const { apiKey, url, ...last } = old.connection, provider = last.provider as Provider;
+          harness.keychain.providers[provider] = { ...(apiKey !== undefined ? { apiKey } : {}), ...(url !== undefined ? { url } : {}), models: [] };
+          harness.keychain.order.push(provider); harness.keychain.last = last;
+        }
+        await options.storage.delete('settings', OLD_RECONNECT); await harness.saveKeychain();
+      }
+    }
+    for (const [provider, entry] of Object.entries(harness.keychain.providers)) {
+      if (entry.apiKey !== undefined) router.setKey(provider as Provider, entry.apiKey);
+      if (provider === 'custom' && entry.url !== undefined) router.setBase('custom', entry.url);
+    }
+    // "Remember keys": when the provider cannot be reached now, the page reports no model connected (the badge turns red) and the
+    // keychain stays, so Connect in the menu works once the provider answers again.
+    if (harness.keychain.remember && harness.keychain.last) {
+      try { await harness.configureModel(harness.keychain.last); } catch { await options.storage.put('settings', 'model-connected', false); }
     }
     return harness;
   }
@@ -161,6 +192,7 @@ export class BrowserHarness extends Harness {
   }
   override async lockCredentials(reason?: string): Promise<void> {
     await super.lockCredentials(reason);
+    for (const entry of Object.values(this.keychain.providers)) delete entry.apiKey;
     this.mcpConfig.value = undefined;
     this.router.clearKeys();
   }
@@ -179,43 +211,107 @@ export class BrowserHarness extends Harness {
     return this.reloadMcp();
   }
 
-  /**
-   * Remembers that the user chose a model. A key is stored only while "reconnect automatically" is on, in the saved connection
-   * (browser settings, never a session or an export); otherwise a cloud provider is not ready again after a reload.
-   */
+  /** A key or server address not given again comes from the keychain. */
+  private credentials(value: ModelConfiguration, provider: Provider): ModelConfiguration {
+    const entry = this.keychain.providers[provider];
+    return { ...value, ...(value.apiKey === undefined && entry?.apiKey !== undefined ? { apiKey: entry.apiKey } : {}), ...(value.url === undefined && entry?.url !== undefined ? { url: entry.url } : {}) };
+  }
+  /** Stores the keychain. With "remember keys" off, entries with a key and the last connection stay in Worker memory only. */
+  private async saveKeychain(): Promise<void> {
+    const { remember, last } = this.keychain;
+    const providers = Object.fromEntries(Object.entries(this.keychain.providers).filter(([, entry]) => remember || entry.apiKey === undefined));
+    const order = this.keychain.order.filter(name => name in providers), hidden = this.keychain.hidden.filter(name => name in providers);
+    await this.browser.storage.put('settings', KEYCHAIN, { remember, providers, order, hidden, ...(remember && last ? { last } : {}) });
+  }
+  /** Adds a provider, or updates one, with what it was reached with and the models it listed; ranked last when new. */
+  private async keep(provider: Provider, value: ModelConfiguration, models?: ModelOption[]): Promise<void> {
+    const entry = this.keychain.providers[provider];
+    this.keychain.providers[provider] = { ...(value.apiKey !== undefined ? { apiKey: value.apiKey } : {}), ...(value.url !== undefined ? { url: value.url } : {}), models: models ?? entry?.models ?? [] };
+    if (!this.keychain.order.includes(provider)) this.keychain.order.push(provider);
+    await this.saveKeychain();
+  }
+
+  /** Connects a model. A key or address already in the keychain need not be given again; the provider is kept in the keychain. */
   override async configureModel(raw: ModelConfiguration, startNewSession = false): Promise<void> {
-    await super.configureModel(raw, startNewSession);
+    const value = modelConfiguration(raw as Record<string, unknown>), provider = providerName(value.provider ?? value.mode!), filled = this.credentials(value, provider);
+    await super.configureModel(filled, startNewSession);
     await this.browser.storage.put('settings', 'model-connected', true);
-    await this.browser.storage.put('settings', 'keep-demo', raw.provider === 'demo' || raw.mode === 'demo');
-    const provider = this.state.provider!;
-    this.credentials.set(provider, { ...this.credentials.get(provider), ...(raw.apiKey !== undefined ? { apiKey: raw.apiKey } : {}), ...(raw.url !== undefined ? { url: raw.url } : {}) });
-    await this.saveConnection();
+    await this.browser.storage.put('settings', 'keep-demo', provider === 'demo');
+    if (provider === 'demo') return;
+    this.keychain.last = { provider, model: this.state.model, contextLength: this.state.contextLength, ...(this.state.maxOutputTokens !== undefined ? { maxOutputTokens: this.state.maxOutputTokens } : {}) };
+    await this.keep(provider, filled);
   }
-  /** Writes the current connection, with its key, when "reconnect automatically" is on and a real model is connected. */
-  private async saveConnection(): Promise<void> {
-    if (await this.browser.storage.get('settings', AUTO_RECONNECT) === undefined || (await this.bootstrap()).model_connected !== true) return;
-    const provider = this.state.provider!;
-    await this.browser.storage.put('settings', AUTO_RECONNECT, { connection: { provider, model: this.state.model, ...this.credentials.get(provider), contextLength: this.state.contextLength,
-      ...(this.state.maxOutputTokens !== undefined ? { maxOutputTokens: this.state.maxOutputTokens } : {}) } });
+  /** Checks a key (or a server address) by listing its models, then keeps both. No model request is sent. */
+  async addKey(raw: ModelConfiguration): Promise<ModelOption[]> {
+    const value = modelConfiguration(raw as Record<string, unknown>), provider = providerName(value.provider ?? value.mode!), filled = this.credentials(value, provider);
+    const models = await this.listModels(filled);
+    if (filled.apiKey !== undefined) this.router.setKey(provider, filled.apiKey);
+    if (provider === 'custom' && filled.url !== undefined) this.router.setBase(provider, filled.url);
+    await this.keep(provider, filled, models);
+    return models;
   }
-  /** On: the connection, API key included, is kept in this browser and restored when the page opens. Off: it is deleted. */
-  async setAutoReconnect(enabled: boolean): Promise<void> {
-    if (!enabled) { await this.browser.storage.delete('settings', AUTO_RECONNECT); return; }
-    await this.browser.storage.put('settings', AUTO_RECONNECT, {});
-    await this.saveConnection();
+  /** Lists the models of every kept provider again. A provider that fails keeps its previous list and is reported. */
+  async refreshModels(): Promise<{ failed: { provider: Provider; error: string }[] }> {
+    const failed: { provider: Provider; error: string }[] = [];
+    for (const provider of [...this.keychain.order]) {
+      try { await this.addKey({ provider }); } catch (error) { failed.push({ provider, error: (error as Error).message }); }
+    }
+    return { failed };
   }
-  /** Also removes the key from the saved connection; "reconnect automatically" stays on for the next connection. */
-  override async forgetApiKey(): Promise<void> {
-    super.forgetApiKey();
-    this.credentials.delete(this.state.provider!);
-    if (await this.browser.storage.get('settings', AUTO_RECONNECT) !== undefined) await this.browser.storage.put('settings', AUTO_RECONNECT, {});
+  /** Removes one provider from memory and from this browser. Saved conversations remain. */
+  async forgetKey(raw: string): Promise<void> {
+    this.idle('forgetting credentials');
+    const provider = providerName(raw);
+    delete this.keychain.providers[provider];
+    this.keychain.order = this.keychain.order.filter(name => name !== provider);
+    this.keychain.hidden = this.keychain.hidden.filter(name => name !== provider);
+    if (this.keychain.last?.provider === provider) delete this.keychain.last;
+    this.router.forget(provider);
+    await this.saveKeychain();
+  }
+  /** Removes every provider, key and server address from memory and from this browser. "Remember keys" stays as it is. */
+  async forgetAllKeys(): Promise<void> {
+    this.idle('forgetting credentials');
+    this.keychain = { remember: this.keychain.remember, providers: {}, order: [], hidden: [] };
+    this.router.clearKeys();
+    await this.saveKeychain();
+  }
+  override async forgetApiKey(): Promise<void> { await this.forgetKey(this.requestProvider()); }
+  /** On: keys are stored in this browser and the last model reconnects when the page opens. Off: stored keys are deleted. */
+  async setRememberKeys(enabled: boolean): Promise<void> {
+    this.keychain.remember = enabled;
+    await this.saveKeychain();
+  }
+  /** The menu's provider ranking and hidden providers. Unknown names are ignored; kept providers missing from `order` follow in their old order. */
+  async setProviderView(value: { order?: unknown; hidden?: unknown }): Promise<void> {
+    const kept = (list: unknown) => Array.isArray(list) ? [...new Set(list.filter((name): name is Provider => this.keychain.order.includes(name as Provider)))] : undefined;
+    const order = kept(value.order), hidden = kept(value.hidden);
+    if (order) this.keychain.order = [...order, ...this.keychain.order.filter(name => !order.includes(name))];
+    if (hidden) this.keychain.hidden = hidden;
+    await this.saveKeychain();
+  }
+  /**
+   * `/model` shows the current model; `/model <name>` connects the first kept provider that lists it (exact ID first, then a unique
+   * part of it); `/model <name>:<provider>` asks that provider. Budgets stay as they are, like a change in the menu.
+   */
+  async modelCommand(text: string): Promise<Record<string, unknown>> {
+    const command = parseModelCommand(text);
+    if (!command) throw new BackendError('Write /model, /model <name> or /model <name>:<provider>.');
+    if (command.show) return { current: { provider: this.requestProvider(), model: this.state.model } };
+    const match = findModel(this.keychain.order.map(provider => ({ provider, models: this.keychain.providers[provider]!.models })), command.name, command.provider);
+    if ('candidates' in match) return { query: command.name, candidates: match.candidates };
+    const { provider, model } = match.found;
+    await this.configureModel({ provider, model, ...(provider === 'ollama' ? {} : { contextLength: this.state.contextLength, ...(this.state.maxOutputTokens !== undefined ? { maxOutputTokens: this.state.maxOutputTokens } : {}) }) });
+    return { connected: { provider, model } };
   }
 
   override async bootstrap(): Promise<Record<string, unknown>> {
     const state = await super.bootstrap();
     // The page's model badge follows this flag: a real model was chosen and its provider can be called now.
     const connected = state.ready === true && state.provider !== 'demo' && await this.browser.storage.get<boolean>('settings', 'model-connected') === true;
-    return { ...state, model_connected: connected, auto_reconnect: await this.browser.storage.get('settings', AUTO_RECONNECT) !== undefined, tokenizer: this.tokenizerStatus(), workspace_kind: this.projects.get(this.state.workspace)?.handle ? 'local folder (direct disk access)' : 'virtual workspace (browser storage)', ollama_url: await this.browser.storage.get<string>('settings', 'ollama-url') ?? 'http://localhost:11434' };
+    // The keychain as the menu shows it: never a whole key.
+    const providers = this.keychain.order.map(provider => { const entry = this.keychain.providers[provider]!; return { provider, ...(entry.apiKey ? { key: mask(entry.apiKey) } : {}), ...(entry.url !== undefined ? { url: entry.url } : {}), models: entry.models }; });
+    return { ...state, model_connected: connected, remember_keys: this.keychain.remember, providers, hidden_providers: [...this.keychain.hidden], tokenizer: this.tokenizerStatus(), workspace_kind: this.projects.get(this.state.workspace)?.handle ? 'local folder (direct disk access)' : 'virtual workspace (browser storage)', ollama_url: await this.browser.storage.get<string>('settings', 'ollama-url') ?? 'http://localhost:11434' };
   }
 
   async listModels(raw: ModelConfiguration): Promise<ModelOption[]> {

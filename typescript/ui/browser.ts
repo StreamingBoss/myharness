@@ -66,7 +66,6 @@ export async function mountBrowser(): Promise<void> {
     input('browser-context-limit').value = String(state.context_length);
     input('browser-output-limit').value = String(state.max_output_tokens ?? 2048);
     document.getElementById('browser-workspace-label')!.textContent = String(state.workspace_kind);
-    document.getElementById('browser-forget-key')!.hidden = !hosted() || state.model_connected !== true;
     // Ollama takes a working context (num_ctx) but no output budget; the backend refuses one above the model's maximum.
     const ollama = state.provider === 'ollama';
     document.getElementById('browser-token-budgets')!.hidden = !hosted() && !ollama;
@@ -75,10 +74,9 @@ export async function mountBrowser(): Promise<void> {
   };
   window_.addEventListener('myharness:state', event => renderConnection((event as CustomEvent<Record<string, unknown>>).detail));
   const render = (state: Record<string, unknown>) => window_.dispatchEvent(new CustomEvent('myharness:state', { detail: state }));
-  // New Session keeps the connected model. Keys and a custom server address stay in Worker memory, so none is sent again.
+  // New Session keeps the connected model. Keys and a custom server address stay in the Worker's keychain, so none is sent again.
   const settings = () => ({ provider: String(latest.provider), model: String(latest.model),
       ...(latest.provider === 'ollama' ? { url: String(latest.ollama_url) } : {}),
-      ...(latest.provider === 'custom' ? { url: input('connect-custom-url').value } : {}),
       ...(hosted() ? budgets() : latest.provider === 'ollama' ? { contextLength: budgets().contextLength } : {}) });
   const controls = new ModelControls(client, {
     settings,
@@ -100,7 +98,7 @@ export async function mountBrowser(): Promise<void> {
   };
   const card = mountConnectCard(document, { client, origin: location.origin, budgets: () => budgets(), render, shown: open => { chip.setAttribute('aria-expanded', String(open)); if (open) place(); } });
   window_.addEventListener('myharness:state', event => card.update((event as CustomEvent<Record<string, unknown>>).detail));
-  chip.addEventListener('click', () => { if (menu.hidden) { card.open(); document.getElementById(latest.provider === 'ollama' ? 'connect-choose-ollama' : 'connect-choose-key')!.focus(); } else card.close(); });
+  chip.addEventListener('click', () => { if (menu.hidden) { card.open(); document.getElementById(Array.isArray(latest.providers) && latest.providers.length ? 'connect-model' : 'connect-provider')!.focus(); } else card.close(); });
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && !menu.hidden) { card.close(); chip.focus(); } });
   document.addEventListener('pointerdown', event => { if (!menu.hidden && !menu.contains(event.target as Node) && !chip.contains(event.target as Node)) card.close(); });
   window_.addEventListener('resize', () => { if (!menu.hidden) place(); });
@@ -115,7 +113,6 @@ export async function mountBrowser(): Promise<void> {
   exploreView.addEventListener('change', () => { if (exploreView.value === 'tokens') void helperPanel.shown().catch(failure(status)); });
   render(initial);
   window_.MYHARNESS_NEW_SESSION = () => latest.model_connected === true && latest.provider !== 'demo' ? controls.newSession() : controls.emptySession();
-  document.getElementById('browser-forget-key')!.addEventListener('click', () => controls.forget());
   // A budget changed in the middle of a conversation applies to the next message, which records the change.
   for (const id of ['browser-context-limit', 'browser-output-limit']) input(id).addEventListener('change', () => controls.apply());
   local.addEventListener('click', async () => { try { const handle = await window_.showDirectoryPicker!({ mode: 'readwrite' }); await client.call('attachLocalFolder', { handle }); location.reload(); } catch (error) { failure(folderStatus)(error); } });
