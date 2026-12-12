@@ -328,10 +328,16 @@ export class Harness implements TurnHost {
     try { return await this.sessions.load(id); }
     catch { throw new BackendError('Session not found or invalid.', 404); }
   }
-  async initialize(): Promise<void> {
+  /**
+   * Opens the latest saved session. A fresh start (`fresh`) opens on an empty session instead, with the model and project of
+   * the latest one, which stays in the list; a latest session that is still empty is reused, so empty ones do not pile up.
+   */
+  async initialize(fresh = false): Promise<void> {
     const records = (await this.listSessions()).filter(record => !record.parent_session_id);
-    if (records.length) await this.activateSession(records[0]!.id);
-    else await this.saveSession();
+    if (records.length) {
+      await this.activateSession(records[0]!.id);
+      if (fresh && (this.session.events.length || this.session.memory.length)) await this.newSession();
+    } else await this.saveSession();
     await this.mcp.load();
   }
   /** Re-reads the MCP configuration and reconnects every server. */
@@ -379,7 +385,7 @@ export class Harness implements TurnHost {
     catch (error) { throw new BackendError((error as Error).message); }
   }
   /** Cancel first, then remove every provider credential, including child routes. */
-  async lockCredentials(reason = 'Credentials were locked; reconnect your model in Settings.'): Promise<void> {
+  async lockCredentials(reason = 'Credentials were locked; reconnect your model.'): Promise<void> {
     await this.cancelRun(reason);
     if (this.adapter instanceof ProviderRouter) this.adapter.clearKeys();
     await this.mcp.close();
@@ -541,7 +547,7 @@ export class Harness implements TurnHost {
         candidate = new LegacyModelAdapter(port);
       } else {
         try { await candidate.describe(model, this.controller.signal); }
-        catch (error) { throw new DiagnosticError(failureDetails(error, 'model', `${provider} / ${model}`, 'Check the model credentials and provider connection in Settings.')); }
+        catch (error) { throw new DiagnosticError(failureDetails(error, 'model', `${provider} / ${model}`, 'Check the model credentials and provider connection.')); }
       }
       const maxOutput = ['demo', 'ollama', 'vertex'].includes(provider) ? value.maxOutputTokens : value.maxOutputTokens ?? 2048;
       if (maxOutput !== undefined && maxOutput >= context) throw new BackendError('Maximum output tokens must be smaller than the working context limit.');

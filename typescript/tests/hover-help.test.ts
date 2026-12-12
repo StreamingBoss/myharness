@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { chromium, type Page } from 'playwright';
-import { openAdvanced, openSessions, openSettings, openTools } from './ui-panels.js';
+import { openAdvanced, openSessions, openSettings, openTools, openConnect } from './ui-panels.js';
 import { NodeHarness } from '../src/node/harness.js';
 import { createHarnessServer } from '../src/node/http.js';
 
@@ -67,9 +67,9 @@ test('Node and standalone browser settings explain their effects on hover', asyn
   await standalone.goto(base + '/?database=hover-help&goals=1');
   await standalone.waitForFunction(() => document.querySelectorAll('.tool-checkbox').length > 0);
   await checkHelp(standalone);
-  await openSettings(standalone); await standalone.locator('#browser-change-model').click();
+  await openConnect(standalone); assert.match(await standalone.locator('#model-chip').getAttribute('title') || '', /Click to connect a model or change it/);
   assert.match(await standalone.locator('#connect-choose-key').getAttribute('title') || '', /billed to your account/);
-  await standalone.locator('#connect-choose-key').click(); assert.match(await standalone.locator('#connect-api-key').getAttribute('title') || '', /memory only: never saved/);
+  await standalone.locator('#connect-choose-key').click(); assert.match(await standalone.locator('#connect-api-key').getAttribute('title') || '', /Never saved in sessions or exports/);
   await openAdvanced(standalone); assert.match(await standalone.locator('#browser-context-limit').getAttribute('title') || '', /75%.*90%.*next message/);
   assert.match(await standalone.locator('#browser-output-limit').getAttribute('title') || '', /reasoning.*working-context/);
 });

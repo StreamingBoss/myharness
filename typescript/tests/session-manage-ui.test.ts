@@ -21,7 +21,7 @@ const answer = (page: Page, text?: string) => page.once('dialog', dialog => { vo
 test('the session selected in the list is renamed or deleted from the sessions panel', async t => {
   const base = await staticServer(t);
   const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] }); t.after(() => browser.close());
-  const page = await browser.newPage(), errors: string[] = [];
+  const context = await browser.newContext(), page = await context.newPage(), errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/recorded/index.json', route => route.fulfill({ json: [{ language: 'en', file: 'en/example.json', name: 'Recorded example' }] }));
   await page.goto(base + '/?database=session-manage-ui&lang=en'); await ready(page);
@@ -35,6 +35,13 @@ test('the session selected in the list is renamed or deleted from the sessions p
   // A cancelled or empty name changes nothing.
   answer(page); await page.locator('#rename-session').click(); answer(page, ' '); await page.locator('#rename-session').click();
   assert.deepEqual(await saved(page), [[first, 'Alpha']]);
+
+  // A reload in the same tab keeps the open session; a new tab is a fresh visit and opens on an empty one. Here the
+  // open session is still empty, so the new tab reuses it.
+  await page.reload(); await ready(page); assert.equal(await page.locator('#session-title').innerText(), 'Alpha');
+  const tab = await context.newPage(); await tab.goto(base + '/?database=session-manage-ui&lang=en'); await ready(tab);
+  assert.equal(await tab.locator('#session-title').innerText(), 'Alpha'); await tab.close();
+  await openSessions(page);
 
   // Rename a session that is not open: it stays selected and the open session keeps its name.
   await page.locator('#new-session').click(); await page.waitForFunction(() => document.querySelectorAll('#session-select option:not([value^="recorded:"])').length === 2);

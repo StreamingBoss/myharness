@@ -30,12 +30,15 @@ export async function mountBrowser(): Promise<void> {
   // The version in the address makes a browser fetch the new Worker after an update instead of a cached copy.
   const url = new URL('backend-worker.js', import.meta.url); url.searchParams.set('v', VERSION);
   const namespace = new URLSearchParams(location.search).get('database'); if (namespace) url.searchParams.set('database', namespace);
+  // The first load in a tab is a fresh visit: the backend opens on an empty session. A reload in the same tab keeps the open session.
+  const visited = 'myharness-open' + (namespace ? ':' + namespace : '');
+  if (!sessionStorage.getItem(visited)) { url.searchParams.set('fresh', '1'); sessionStorage.setItem(visited, '1'); }
   const client = new WorkerClient(new Worker(url, { type: 'module' }) as unknown as WorkerPort);
   window_.harness = client; window_.MYHARNESS_FETCH = browserFetch(client);
   window_.MYHARNESS_EXPORT_SESSION = async id => { const session = await client.call('getSession', { id }) as { name: string }; download(session.name + '.json', session); };
-  // Settings drawer, browser edition: a model summary, folder sources in the project group, and an Advanced group.
+  // Settings drawer, browser edition: folder sources in the project group and an Advanced group. The model is connected from its badge only.
   const modelSection = document.getElementById('settings-model')!;
-  modelSection.innerHTML = '<h3>Model</h3><p id="browser-mode-label" class="note"></p><div class="settings-actions"><button id="browser-change-model" type="button" title="Choose another model or provider, or enter an API key again. The conversation continues with the new model; your next message shows what changed.">Change model or key…</button><button id="browser-forget-key" type="button" title="Remove the selected provider credential from Worker memory. Cloud generation stops until you reconnect; saved conversations remain.">Forget API key</button></div><div id="settings-connect"></div><span id="browser-runtime-status" role="status"></span>';
+  modelSection.innerHTML = '<span id="browser-runtime-status" role="status"></span>';
   translate(modelSection);
   const sources = document.createElement('div'); sources.id = 'browser-folder-sources';
   sources.innerHTML = '<p id="browser-workspace-label" class="note"></p><div class="settings-actions"><button id="browser-local-folder" type="button" title="Open a folder on your computer with direct read/write access. Approved edits are saved to the original files.">Open local folder…</button><button id="browser-folder-copy-picker" title="Copy the selected folder into browser storage. Only UTF-8 text files are imported; edits affect the copy and leave the original files unchanged." type="button">Import folder copy</button></div><input id="browser-folder-copy" type="file" aria-label="Import folder copy" webkitdirectory multiple hidden><span id="browser-folder-status" role="status"></span>';
@@ -53,7 +56,6 @@ export async function mountBrowser(): Promise<void> {
   const local = document.getElementById('browser-local-folder') as HTMLButtonElement;
   const connect = document.getElementById('new-session') as HTMLButtonElement;
   connect.title = t('Start an empty conversation with the current model and token budgets. Other saved sessions remain available.');
-  const PROVIDER_NAMES: Record<string, string> = { ollama: 'Ollama', gemini: 'Gemini', openai: 'OpenAI', anthropic: 'Anthropic', openrouter: 'OpenRouter', mistral: 'Mistral', groq: 'Groq', cerebras: 'Cerebras' };
   let latest: Record<string, unknown> = {};
   const hosted = () => !['ollama', 'demo'].includes(String(latest.provider));
   const budgets = () => ({ contextLength: Number(input('browser-context-limit').value), maxOutputTokens: Number(input('browser-output-limit').value) });
@@ -63,10 +65,7 @@ export async function mountBrowser(): Promise<void> {
     local.title = window_.showDirectoryPicker ? t('Open a folder with direct browser file access. Approved edits are saved to the original files. A web page cannot run shell commands.') : t('Direct folder access needs a supporting browser. Import a folder copy instead.');
     input('browser-context-limit').value = String(state.context_length);
     input('browser-output-limit').value = String(state.max_output_tokens ?? 2048);
-    const provider = PROVIDER_NAMES[String(state.provider)] ?? String(state.provider);
-    document.getElementById('browser-mode-label')!.textContent = state.model_connected ? `${provider} · ${state.model} · ${t('ready')}` : state.ready ? t('no model connected') : `${provider} · ${state.model} · ${t('enter API key')}`;
     document.getElementById('browser-workspace-label')!.textContent = String(state.workspace_kind);
-    document.getElementById('browser-change-model')!.textContent = state.model_connected ? t('Change model or key…') : t('Connect a model…');
     document.getElementById('browser-forget-key')!.hidden = !hosted() || state.model_connected !== true;
     // Ollama takes a working context (num_ctx) but no output budget; the backend refuses one above the model's maximum.
     const ollama = state.provider === 'ollama';
@@ -86,15 +85,25 @@ export async function mountBrowser(): Promise<void> {
     // Progress messages ('Creating session…') are translated here; error text is shown as given.
     status: message => { status.textContent = message === 'Creating session…' ? t('Creating session…') : message; }, render,
   });
-  // First-run card above the chat. It renders the backend's model_connected flag and forwards actions.
-  // "Change model or key…" in Settings moves the same card into the drawer.
-  document.getElementById('messages')!.insertAdjacentHTML('beforebegin', CONNECT_CARD_HTML); translate(document.getElementById('connect-card'));
-  const card = mountConnectCard(document, { client, origin: location.origin, budgets: () => budgets(), render });
+  // The model badge is the one place to connect a model: a button that opens the connection menu under it. The menu
+  // renders backend state and forwards actions; nothing opens by itself when the page loads.
+  const chip = document.createElement('button'), span = document.getElementById('model-chip')!;
+  chip.type = 'button'; chip.id = span.id; chip.className = span.className; chip.append(...span.childNodes); span.replaceWith(chip);
+  chip.title = t('The model this session sends requests to. Click to connect a model or change it.');
+  chip.setAttribute('aria-haspopup', 'dialog'); chip.setAttribute('aria-controls', 'connect-card'); chip.setAttribute('aria-expanded', 'false');
+  document.body.insertAdjacentHTML('beforeend', CONNECT_CARD_HTML);
+  const menu = document.getElementById('connect-card')!; translate(menu);
+  const place = () => {
+    const box = chip.getBoundingClientRect(), width = document.documentElement.clientWidth;
+    menu.style.top = Math.round(box.bottom + 6) + 'px'; menu.style.right = 'auto';
+    menu.style.left = Math.max(8, Math.min(Math.round(box.left), width - menu.offsetWidth - 8)) + 'px';
+  };
+  const card = mountConnectCard(document, { client, origin: location.origin, budgets: () => budgets(), render, shown: open => { chip.setAttribute('aria-expanded', String(open)); if (open) place(); } });
   window_.addEventListener('myharness:state', event => card.update((event as CustomEvent<Record<string, unknown>>).detail));
-  document.getElementById('browser-change-model')!.addEventListener('click', () => {
-    document.getElementById('settings-connect')!.append(document.getElementById('connect-card')!);
-    card.open(); document.getElementById('connect-choose-key')!.focus();
-  });
+  chip.addEventListener('click', () => { if (menu.hidden) { card.open(); document.getElementById(latest.provider === 'ollama' ? 'connect-choose-ollama' : 'connect-choose-key')!.focus(); } else card.close(); });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && !menu.hidden) { card.close(); chip.focus(); } });
+  document.addEventListener('pointerdown', event => { if (!menu.hidden && !menu.contains(event.target as Node) && !chip.contains(event.target as Node)) card.close(); });
+  window_.addEventListener('resize', () => { if (!menu.hidden) place(); });
   const initial = await client.call('bootstrap') as Record<string, unknown>;
   // Optional tokenizer helper controls, inside the token viewer. They render backend state and forward actions.
   const summary = document.getElementById('token-summary');

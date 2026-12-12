@@ -86,7 +86,7 @@ export async function extractKeys() {
   const add = (key, one, where) => { const entry = keys.get(key) ?? {}; if (one !== undefined) entry.one = one; entry.where ??= where; keys.set(key, entry); };
   markupKeys(await read('web/templates/index.html'), add, 'web/templates/index.html');
   const browser = await read('typescript/ui/browser.ts');
-  // The settings drawer markup of the browser edition: model summary, folder sources and the Advanced group.
+  // The settings drawer markup of the browser edition: folder sources and the Advanced group.
   for (const [, markup] of browser.matchAll(/\w+\.innerHTML = '((?:\\.|[^'\\])*)';/g)) markupKeys(unescape(markup), add, 'typescript/ui/browser.ts (settings)');
   markupKeys((await read('web/static/orchestration.js')).match(/this\.root\.innerHTML = `([\s\S]*?)`;/)[1], add, 'web/static/orchestration.js');
   const compiled = file => import(pathToFileURL(path.join(root, 'dist/typescript', file)).href);

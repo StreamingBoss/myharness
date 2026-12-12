@@ -77,7 +77,7 @@ test('browser configuration keeps keys in Worker memory, persists provider selec
   const reopened = await BrowserHarness.open({ storage, library, seed: {} }); assert.equal((await reopened.bootstrap()).ready, false); assert.equal(reopened.state.provider, 'gemini');
   await assert.rejects(collect(reopened.submit(action)), /API key/); await assert.rejects(collect(reopened.compact()), /API key/); assert.match(String((await reopened.explore({ ...action })).template), /API key/);
   const retained = backend.activeSessionRecord().id; await backend.configureModel({ provider: 'gemini', apiKey: 'PRIVATE' }); assert.equal(backend.activeSessionRecord().id, retained);
-  backend.forgetApiKey(); assert.equal((await backend.bootstrap()).ready, false);
+  await backend.forgetApiKey(); assert.equal((await backend.bootstrap()).ready, false);
   await backend.configureModel({ provider: 'gemini', apiKey: 'key', contextLength: 9000, maxOutputTokens: 1000 });
   const saved = backend.activeSessionRecord().id;
   remote = async () => new Response('PRIVATE', { status: 401 });
@@ -89,7 +89,7 @@ test('browser configuration keeps keys in Worker memory, persists provider selec
   let release!: () => void;
   remote = async (_url, init) => new Promise<Response>((resolve, reject) => { release = () => resolve(Response.json({})); init.signal!.addEventListener('abort', () => reject(new Error('aborted')), { once: true }); });
   const pending = backend.configureModel({ provider: 'openai', model: 'gpt-test', apiKey: 'key' });
-  await assert.rejects(backend.newSession(), /running/); assert.throws(() => backend.forgetApiKey(), /running/); backend.stop(); await assert.rejects(pending, /stopped/); assert.equal(backend.activeSessionRecord().id, saved); release();
+  await assert.rejects(backend.newSession(), /running/); await assert.rejects(backend.forgetApiKey(), /running/); backend.stop(); await assert.rejects(pending, /stopped/); assert.equal(backend.activeSessionRecord().id, saved); release();
 });
 
 test('Node startup/cloud configuration and HTTP use environment credentials and preserve legacy sessions', async t => {

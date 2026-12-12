@@ -65,6 +65,8 @@ test('Worker transport exposes the complete backend session/project/model lifecy
   const listing = t.mock.method(backend, 'listModels', async (value: { provider?: string }) => { assert.equal(value.provider, 'ollama'); return [{ id: 'installed', label: 'Installed' }]; });
   assert.deepEqual(await client.call('listModels', { provider: 'ollama' }), [{ id: 'installed', label: 'Installed' }]); listing.mock.restore();
   await client.call('forgetApiKey');
+  await client.call('setAutoReconnect', { enabled: true }); assert.equal((await client.call('bootstrap') as { auto_reconnect: boolean }).auto_reconnect, true);
+  await client.call('setAutoReconnect'); assert.equal((await client.call('bootstrap') as { auto_reconnect: boolean }).auto_reconnect, false);
   for (const payload of [{}, { mode: 4 }, { mode: 'demo', url: 4 }, { mode: 'demo', model: 4 }]) await assert.rejects(client.call('configureModel', payload), /settings/);
   for (const payload of [{ approved: 'true' }, { approved: true }, { approved: true, id: 'expired' }]) await assert.rejects(client.call('approve', payload), /boolean|waiting/);
   await assert.rejects(client.call('project'), /string/); await assert.rejects(client.call('unknown'), (error: BackendError) => error.status === 404);
