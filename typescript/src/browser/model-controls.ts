@@ -16,8 +16,6 @@ export class ModelControls {
   }
   /** A new session without contacting any model service, for when no model is connected. */
   async emptySession(): Promise<void> { this.view.status('Creating session…'); await this.run('newSession', {}); }
-  /** The connected model with new budgets, in the same session: the next message records the change. */
-  async apply(): Promise<void> { await this.run('configureModel', this.view.settings() as Record<string, unknown>); }
   private async run(action: string, payload: Record<string, unknown>): Promise<void> {
     try {
       await this.client.call(action, payload);

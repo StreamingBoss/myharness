@@ -92,6 +92,7 @@ export function createHarnessServer(harness: NodeHarness, options: { projectRoot
           send(response, 200, record); return;
         }
       }
+      if (request.method === 'POST' && route === '/context') { await harness.setContextLength((await body(request)).contextLength); send(response, 200, { ok: true }); return; }
       if (request.method === 'POST' && route === '/model') { const value = await body(request); if (value.apiKey !== undefined) throw new BackendError('Node HTTP uses server environment credentials.'); await harness.configureModel(modelConfiguration(value)); send(response, 200, { ok: true }); return; }
       if (request.method === 'GET' && route === '/mcp') { send(response, 200, harness.mcpStatus()); return; }
       if (request.method === 'GET' && route === '/mcp/config') { send(response, 200, await harness.mcpConfiguration()); return; }

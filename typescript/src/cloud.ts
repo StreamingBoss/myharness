@@ -2,7 +2,7 @@ import { DiagnosticError, failureDetails, serviceError } from './failure.js';
 import type { ModelOption } from './model.js';
 import type { ChatMessage, ModelRequest, ToolCall } from './core.js';
 import type { FetchLike, FetchResponse } from './ollama.js';
-import { validateCalls, type ModelAdapter, type ModelDescription, type ModelEvent, type ModelResult, type ModelUsage } from './model.js';
+import { contextWindow, validateCalls, type ModelAdapter, type ModelDescription, type ModelEvent, type ModelResult, type ModelUsage } from './model.js';
 import { readSSE } from './sse.js';
 import { ForeignCalls } from './foreign-history.js';
 import { unavailable, type TokenInspection } from './tokenization.js';
@@ -56,20 +56,27 @@ function nativeHistory(provider: CloudProvider, messages: ChatMessage[]): Data[]
   return result;
 }
 
+/** Anthropic is the only provider that requires an output limit: send the model's own maximum, so it never cuts a reply short. Other providers get none unless one is configured. */
+export function anthropicMaxOutput(model: string): number {
+  if (/^claude-(haiku|sonnet|opus)-4-5(-|$)/.test(model)) return 64000;
+  if (/^claude-(fable|mythos|opus|sonnet|haiku)-(5|4-[6-9])(-|$)/.test(model)) return 128000;
+  return 32000;
+}
+
 /** Stateless native cloud adapter shared by Node and Workers. Keys are private, ephemeral capabilities. */
 export class CloudAdapter implements ModelAdapter {
   constructor(readonly provider: CloudProvider, private readonly fetch_: FetchLike, private readonly apiKey: string) {}
   ready(): boolean { return Boolean(this.apiKey.trim()); }
   prepare(input: ModelRequest): Data {
     const system = input.messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n');
-    const history = nativeHistory(this.provider, input.messages), max = input.options.num_predict ?? 2048;
+    const history = nativeHistory(this.provider, input.messages), max = input.options.num_predict;
     const tools = (input.tools ?? []).map(t => ({ type: 'function', ...t.function }));
-    if (this.provider === 'gemini') return { model: input.model, input: history, system_instruction: system, store: false, stream: input.stream, generation_config: { max_output_tokens: max }, ...(tools.length ? { tools } : {}) };
-    if (this.provider === 'openai') return { model: input.model, input: history, instructions: system, store: false, include: ['reasoning.encrypted_content'], stream: input.stream, max_output_tokens: max, ...(tools.length ? { tools: tools.map(tool => ({ ...tool, strict: false })) } : {}) };
+    if (this.provider === 'gemini') return { model: input.model, input: history, system_instruction: system, store: false, stream: input.stream, ...(max ? { generation_config: { max_output_tokens: max } } : {}), ...(tools.length ? { tools } : {}) };
+    if (this.provider === 'openai') return { model: input.model, input: history, instructions: system, store: false, include: ['reasoning.encrypted_content'], stream: input.stream, ...(max ? { max_output_tokens: max } : {}), ...(tools.length ? { tools: tools.map(tool => ({ ...tool, strict: false })) } : {}) };
     // Claude 5 models think by default but return empty thinking text unless a summary is requested.
     // Older models are left alone: some reject adaptive thinking, others would start thinking because of it.
     const thinking = /^claude-(fable|mythos|opus|sonnet|haiku)-5(-|$)/.test(input.model) ? { thinking: { type: 'adaptive', display: 'summarized' } } : {};
-    return { model: input.model, messages: history, system, stream: input.stream, max_tokens: max, ...thinking,
+    return { model: input.model, messages: history, system, stream: input.stream, max_tokens: max ?? anthropicMaxOutput(input.model), ...thinking,
       ...(tools.length ? { tools: tools.map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.parameters })) } : {}) };
   }
   async listModels(): Promise<ModelOption[]> {
@@ -98,8 +105,9 @@ export class CloudAdapter implements ModelAdapter {
   async describe(model: string, signal?: AbortSignal): Promise<ModelDescription> {
     const url = this.provider === 'gemini' ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}`
       : this.provider === 'openai' ? `https://api.openai.com/v1/models/${encodeURIComponent(model)}` : `https://api.anthropic.com/v1/models/${encodeURIComponent(model)}`;
-    await this.send(url, 'GET', undefined, signal);
-    return { provider: this.provider, ready: true, template: 'The provider constructs its internal prompt template; it is not exposed.', parameters: 'Stateless text and harness tools. Context limit is a user-configured working limit.' };
+    // Gemini and Anthropic publish the context window with the model; OpenAI does not.
+    const data = object(await (await this.send(url, 'GET', undefined, signal)).json()), window = contextWindow(data.inputTokenLimit, data.max_input_tokens);
+    return { ...(window ? { context_window: window } : {}), provider: this.provider, ready: true, template: 'The provider constructs its internal prompt template; it is not exposed.', parameters: 'Stateless text and harness tools. Context limit is a user-configured working limit.' };
   }
   requestMetadata(input: ModelRequest): Data { return { provider: this.provider, wire_request: this.prepare(input) }; }
   async inspectTokens(input: ModelRequest): Promise<TokenInspection> {

@@ -311,8 +311,8 @@ place to connect a model: `ui/browser.ts` turns it into a button that opens the 
 as a popover under it (Close, Escape or a click outside closes it). Nothing opens when
 the page loads; with no model connected the badge is red and pulses (`.disconnected`,
 no animation under `prefers-reduced-motion`). Settings has no model controls: the
-drawer groups Project folder, Conversation and Advanced (token budgets, MCP import,
-backend name).
+drawer groups Project folder, Conversation and Advanced (MCP import, backend name). The working
+context is the slider in the context line under the header (`POST /context`, `setContextLength`).
 
 The keychain is owned by the backend (`BrowserHarness`, settings entry `keychain`):
 `{ remember, providers: { <provider>: { apiKey?, url?, models } }, order, hidden, last? }`.

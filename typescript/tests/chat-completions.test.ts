@@ -47,9 +47,9 @@ test('openrouter: Chat Completions body, streamed reasoning, tool-call IDs, repl
   }, 'private-key');
   assert.equal(adapter.ready(), true);
   const body = adapter.prepare(request('openrouter'));
-  assert.deepEqual(Object.keys(body), ['model', 'messages', 'stream', 'max_tokens', 'tools']);
+  assert.deepEqual(Object.keys(body), ['model', 'messages', 'stream', 'tools']);
   assert.deepEqual((body.messages as unknown[])[0], { role: 'system', content: 'Be clear' });
-  assert.equal(body.max_tokens, 2048); assert.equal(adapter.prepare({ ...request('openrouter'), tools: [], options: { num_ctx: 1, num_predict: 9 } }).max_tokens, 9);
+  assert.equal(body.max_tokens, undefined); assert.equal(adapter.prepare({ ...request('openrouter'), tools: [], options: { num_ctx: 1, num_predict: 9 } }).max_tokens, 9);
   assert.equal(adapter.prepare({ ...request('openrouter'), tools: [] }).tools, undefined);
   assert.deepEqual(adapter.requestMetadata(request('openrouter')), { provider: 'openrouter', wire_request: body });
 
@@ -182,7 +182,7 @@ test('openrouter: full headless loop keeps approvals and IDs in the harness and 
 test('openrouter: Node startup reads OPENROUTER_API_KEY and the browser lists models with a key', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'openrouter-startup-')); t.after(() => rm(root, { recursive: true, force: true }));
   const harness = await loadHarness({ MYHARNESS_ROOT: root, MYHARNESS_PROVIDER: 'openrouter', MYHARNESS_MODEL: 'vendor/model', OPENROUTER_API_KEY: 'env-key' });
-  assert.equal(harness.inspect().provider, 'openrouter'); assert.equal(harness.state.maxOutputTokens, 2048);
+  assert.equal(harness.inspect().provider, 'openrouter'); assert.equal(harness.state.maxOutputTokens, undefined);
   assert.equal((harness as unknown as { adapter: ProviderRouter }).adapter.ready('openrouter'), true);
   const absent = await loadHarness({ MYHARNESS_ROOT: root, MYHARNESS_PROVIDER: 'openrouter', MYHARNESS_MODEL: 'vendor/model' });
   assert.equal((absent as unknown as { adapter: ProviderRouter }).adapter.ready('openrouter'), false);
@@ -199,7 +199,8 @@ test('groq, mistral and cerebras: own endpoint, token-limit field, headers and t
   const make = (provider: 'groq' | 'mistral' | 'cerebras', data: unknown) => new ChatCompletionsAdapter(provider, async (url, init) => { sent.push({ url, init }); return Response.json({ data }); }, 'private');
   for (const [provider, field] of [['groq', 'max_completion_tokens'], ['mistral', 'max_tokens'], ['cerebras', 'max_completion_tokens']] as const) {
     const body = make(provider, []).prepare(request(provider));
-    assert.deepEqual(Object.keys(body), ['model', 'messages', 'stream', field, 'tools']); assert.equal(body[field], 2048);
+    assert.deepEqual(Object.keys(body), ['model', 'messages', 'stream', 'tools']);
+    assert.equal(make(provider, []).prepare({ ...request(provider), options: { num_ctx: 1, num_predict: 7 } })[field], 7);
     assert.deepEqual(make(provider, []).prepare({ ...request(provider), messages: [{ role: 'assistant', content: 'from OpenRouter', continuation: { provider: 'openrouter', items: [{ secret: 1 }] } }] }).messages, [{ role: 'assistant', content: 'from OpenRouter' }]);
   }
   const groq = make('groq', [{ id: 'openai/gpt-oss-20b' }, { id: 'whisper-large-v3' }, { id: 'meta/llama-guard-4' }, { id: 'old-model', active: false }, { id: 'canopylabs/orpheus-tts' }]);
@@ -241,7 +242,7 @@ test('groq, mistral and cerebras: provider names, model IDs, Node environment ke
     // A fresh root each time: a saved session would restore the earlier provider.
     const root = await mkdtemp(path.join(tmpdir(), `free-tier-${provider}-`)); t.after(() => rm(root, { recursive: true, force: true }));
     const harness = await loadHarness({ MYHARNESS_ROOT: root, MYHARNESS_PROVIDER: provider, MYHARNESS_MODEL: 'some-model', [key]: 'env-key' });
-    assert.equal(harness.inspect().provider, provider); assert.equal(harness.state.maxOutputTokens, 2048);
+    assert.equal(harness.inspect().provider, provider); assert.equal(harness.state.maxOutputTokens, undefined);
     assert.equal((harness as unknown as { adapter: ProviderRouter }).adapter.ready(provider), true);
     const absent = await loadHarness({ MYHARNESS_ROOT: root, MYHARNESS_PROVIDER: provider, MYHARNESS_MODEL: 'some-model' });
     assert.equal((absent as unknown as { adapter: ProviderRouter }).adapter.ready(provider), false);
@@ -264,7 +265,7 @@ test('custom server: the address is validated, the key is optional and the reque
   assert.deepEqual(await keyless.listModels(), [{ id: 'local/model', label: 'local/model' }, { id: 'other', label: 'other' }]);
   assert.equal(sent[0]!.url, `${base}/models`); assert.deepEqual(Object.keys(sent[0]!.init.headers!).sort(), ['content-type']);
   assert.equal((await keyless.describe('other')).provider, 'custom'); await assert.rejects(keyless.describe('missing'), /HTTP 404/);
-  assert.equal(keyless.prepare(request('custom')).max_tokens, 2048);
+  assert.equal(keyless.prepare(request('custom')).max_tokens, undefined);
   await collect(keyless.stream(request('custom'))); assert.equal(sent.at(-1)!.url, `${base}/chat/completions`);
   await collect(server('secret').stream(request('custom'))); assert.equal(sent.at(-1)!.init.headers!.authorization, 'Bearer secret');
   await assert.rejects(new ChatCompletionsAdapter('custom', fetch, 'key').listModels(), /address of your server/);
@@ -282,7 +283,7 @@ test('custom server: router keeps the address, Node reads MYHARNESS_CUSTOM_URL a
   const env = { MYHARNESS_ROOT: root, MYHARNESS_PROVIDER: 'custom', MYHARNESS_MODEL: 'local/model' };
   await assert.rejects(loadHarness(env), /address of your server/); await assert.rejects(loadHarness({ ...env, MYHARNESS_CUSTOM_URL: 'http://example.com/v1' }), /https/);
   const harness = await loadHarness({ ...env, MYHARNESS_CUSTOM_URL: 'http://localhost:1234/v1' });
-  assert.equal(harness.inspect().provider, 'custom'); assert.equal(harness.state.maxOutputTokens, 2048);
+  assert.equal(harness.inspect().provider, 'custom'); assert.equal(harness.state.maxOutputTokens, undefined);
   assert.equal((harness as unknown as { adapter: ProviderRouter }).adapter.ready('custom'), true);
   const withKey = await loadHarness({ ...env, MYHARNESS_ROOT: await mkdtemp(path.join(tmpdir(), 'custom-key-')), MYHARNESS_CUSTOM_URL: 'https://gateway.example/v1', CUSTOM_API_KEY: 'k' });
   assert.equal(withKey.inspect().provider, 'custom');

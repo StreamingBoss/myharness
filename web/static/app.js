@@ -119,15 +119,55 @@ function fillSessionSelect(items, selected) {
   const active = items.find(item => item.id === selected);
   document.getElementById("session-title").textContent = active ? sessionName(active.name) : "…";
 }
+// The context slider sets the working context. Its stops are the powers of two up to the model's maximum, the maximum
+// itself and the current value; without a published maximum the scale ends at 1M. The fill shows how full the
+// working context is, up to the handle. The backend checks the value, and it applies from the next message.
+const contextSlider = document.getElementById("context-limit");
+const contextTicks = document.getElementById("context-ticks");
+let contextMaximum = null, contextStops = [], contextUsed = null;
+function contextLabel(tokens) {
+  if (tokens % 1048576 === 0) return tokens / 1048576 + "M";
+  if (tokens % 1024 === 0) return tokens / 1024 + "k";
+  return tokens >= 1000000 ? +(tokens / 1000000).toFixed(1) + "M" : Math.round(tokens / 1000) + "k";
+}
+function buildContextSlider() {
+  const maximum = contextMaximum || Math.max(1048576, contextLength);
+  const stops = new Set([maximum, contextLength]);
+  for (let tokens = 2048; tokens < maximum; tokens *= 2) stops.add(tokens);
+  contextStops = [...stops].filter(tokens => tokens > 0).sort((a, b) => a - b);
+  contextSlider.max = String(contextStops.length - 1);
+  contextSlider.value = String(Math.max(0, contextStops.indexOf(contextLength)));
+  contextTicks.replaceChildren(...contextStops.map((tokens, index) => {
+    const tick = document.createElement("span");
+    tick.style.left = (contextStops.length > 1 ? 100 * index / (contextStops.length - 1) : 0) + "%";
+    // Only round stops and the maximum are labelled; a value set elsewhere is a stop without a label.
+    tick.textContent = tokens === maximum || Number.isInteger(Math.log2(tokens)) ? contextLabel(tokens) : "";
+    return tick;
+  }));
+}
 function updateContextMeter(used, windowSize = contextLength) {
+  contextUsed = used;
+  const handle = contextStops.length > 1 ? Number(contextSlider.value) / (contextStops.length - 1) : 1;
+  contextSlider.style.setProperty("--used", (used == null || !windowSize ? 0 : 100 * handle * Math.min(1, used / windowSize)) + "%");
   const usage = windowSize ? 100 * used / windowSize : 0;
   const percent = Math.round(usage);
   contextMeter.className = used == null ? "" : (usage >= 90 ? "red" : usage >= 75 ? "amber" : "");
   contextMeter.firstChild.textContent = used == null
     ? t("context: — / {size}", { size: windowSize })
     : t("context: {used} / {size} ({percent}%)", { used, size: windowSize, percent });
-  document.getElementById("context-bar").value = used == null ? 0 : Math.min(100, percent);
+  contextSlider.setAttribute("aria-valuetext", contextLabel(contextStops[Number(contextSlider.value)] || windowSize));
 }
+// While dragging, the gauge shows the value under the handle; releasing it sends the value.
+contextSlider.addEventListener("input", () => updateContextMeter(contextUsed, contextStops[Number(contextSlider.value)]));
+contextSlider.addEventListener("change", async () => {
+  const value = contextStops[Number(contextSlider.value)];
+  if (value !== contextLength) {
+    // The new state reaches every view (the settings use it to start a new session with this context).
+    try { await postJson("/context", { contextLength: value }); window.dispatchEvent(new CustomEvent("myharness:state", { detail: await (await backendFetch(api("/bootstrap"))).json() })); return; }
+    catch (error) { addDivider(displayError(error)); }
+  }
+  buildContextSlider(); updateContextMeter(contextUsed);
+});
 
 function handleContextEvent(event) {
   if (event.action === "compact_request") {
@@ -1156,7 +1196,7 @@ function setChangeStatus(box, approved, doneLabel, denial = t("refused")) {
 
 function setControlsDisabled(disabled) {
   for (const el of [input, sendBtn, resetBtn, compactBtn, clearBtn, memoryCheckbox, toolsCheckbox, goalsCheckbox,
-                    askApprovalCheckbox, projectInput, setProjectBtn, browseBtn, mcpReloadBtn]) {
+                    askApprovalCheckbox, projectInput, setProjectBtn, browseBtn, mcpReloadBtn, contextSlider]) {
     el.disabled = disabled;
   }
   // While a turn runs, the message box and Send stay usable: Send then queues the message.
@@ -1455,6 +1495,8 @@ function modelLabel(provider, model) {
 
 function initialize(data) {
   contextLength = data.context_length;
+  contextMaximum = data.context_maximum || null;
+  buildContextSlider();
   document.getElementById("harness-version").textContent = data.version ? "v" + data.version : "";
   session = data.session || {};
   orchestrationPanel.initialize(data);

@@ -1,7 +1,7 @@
 import { DiagnosticError, failureDetails, serviceError } from './failure.js';
 import type { ChatMessage, ModelRequest, ToolCall } from './core.js';
 import type { FetchLike, FetchResponse } from './ollama.js';
-import { validateCalls, type ModelAdapter, type ModelDescription, type ModelEvent, type ModelOption, type ModelResult, type ModelUsage } from './model.js';
+import { contextWindow, validateCalls, type ModelAdapter, type ModelDescription, type ModelEvent, type ModelOption, type ModelResult, type ModelUsage } from './model.js';
 import { readSSE } from './sse.js';
 import { unavailable, type TokenInspection } from './tokenization.js';
 import { ForeignCalls } from './foreign-history.js';
@@ -107,7 +107,7 @@ export class ChatCompletionsAdapter implements ModelAdapter {
   ready(): boolean { return this.provider !== 'custom' ? Boolean(this.apiKey.trim()) : Boolean(this.base); }
   prepare(input: ModelRequest): Data {
     const tools = input.tools ?? [];
-    return { model: input.model, messages: history(this.provider, input.messages), stream: input.stream, [this.preset.maxTokens]: input.options.num_predict ?? 2048, ...(tools.length ? { tools } : {}) };
+    return { model: input.model, messages: history(this.provider, input.messages), stream: input.stream, ...(input.options.num_predict ? { [this.preset.maxTokens]: input.options.num_predict } : {}), ...(tools.length ? { tools } : {}) };
   }
   /** Models that accept tool definitions: the harness needs tools to act. */
   async listModels(): Promise<ModelOption[]> {
@@ -117,15 +117,21 @@ export class ChatCompletionsAdapter implements ModelAdapter {
     return [...models.values()].sort((a, b) => a.id.localeCompare(b.id));
   }
   async describe(model: string, signal?: AbortSignal): Promise<ModelDescription> {
+    let window: number | undefined;
     if (this.preset.describe === 'openrouter') {
       await this.send(`${this.base}/key`, 'GET', undefined, signal);
-      await this.send(`${this.base}/models/${model.split('/').map(encodeURIComponent).join('/')}/endpoints`, 'GET', undefined, signal);
+      const endpoints = list(object(object(await (await this.send(`${this.base}/models/${model.split('/').map(encodeURIComponent).join('/')}/endpoints`, 'GET', undefined, signal)).json()).data).endpoints);
+      // The model is served by several endpoints: the largest context any of them accepts.
+      window = contextWindow(Math.max(0, ...endpoints.map(endpoint => Number(endpoint.context_length) || 0)));
     } else {
       // The listing checks the key and the model in one request, whatever characters the model ID holds.
       const page = object(await (await this.send(this.base + this.preset.models, 'GET', undefined, signal)).json());
-      if (!list(page.data).some(item => item.id === model && this.preset.keep(item))) throw new Error(`${this.provider} request failed (HTTP 404). Check the model ID and that it accepts tools.`);
+      const item = list(page.data).find(item => item.id === model && this.preset.keep(item));
+      if (!item) throw new Error(`${this.provider} request failed (HTTP 404). Check the model ID and that it accepts tools.`);
+      // Groq lists context_window, Mistral max_context_length; other servers may list neither.
+      window = contextWindow(item.context_window, item.max_context_length);
     }
-    return { provider: this.provider, ready: true, template: `${this.preset.name} constructs the model's internal prompt template; it is not exposed.`, parameters: 'Stateless text and harness tools. Context limit is a user-configured working limit.' };
+    return { ...(window ? { context_window: window } : {}), provider: this.provider, ready: true, template: `${this.preset.name} constructs the model's internal prompt template; it is not exposed.`, parameters: 'Stateless text and harness tools. Context limit is a user-configured working limit.' };
   }
   requestMetadata(input: ModelRequest): Data { return { provider: this.provider, wire_request: this.prepare(input) }; }
   async inspectTokens(input: ModelRequest): Promise<TokenInspection> {

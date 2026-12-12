@@ -141,7 +141,9 @@ test('/model shows the current model, connects the first provider that lists a n
   assert.deepEqual(await harness.modelCommand('/model fable'), { connected: { provider: 'anthropic', model: 'claude-fable-5-2' } });
   assert.deepEqual((await harness.bootstrap()).provider, 'anthropic');
   assert.deepEqual(await harness.modelCommand('/model claude-fable-5-2:openrouter'), { connected: { provider: 'openrouter', model: 'anthropic/claude-fable-5-2' } });
-  assert.equal(harness.state.contextLength, 8192); assert.equal(harness.state.maxOutputTokens, 2048);
+  assert.equal(harness.state.contextLength, 8192); assert.equal(harness.state.maxOutputTokens, undefined);
+  // An output limit set elsewhere (for example in a restored connection) follows the model switch.
+  harness.state.maxOutputTokens = 1000; await harness.modelCommand('/model claude-fable-5-2:anthropic'); assert.equal(harness.state.maxOutputTokens, 1000);
   assert.deepEqual(await harness.modelCommand('/model claude'), { query: 'claude', candidates: [{ provider: 'anthropic', model: 'claude-fable-5-2' }, { provider: 'anthropic', model: 'claude-haiku-5-5' }, { provider: 'openrouter', model: 'anthropic/claude-fable-5-2' }] });
   assert.deepEqual(await harness.modelCommand('/model nothing'), { query: 'nothing', candidates: [] });
   // An Ollama tag keeps its colon, and Ollama reads its context length from the model.

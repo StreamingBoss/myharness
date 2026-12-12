@@ -73,7 +73,7 @@ test('browser configuration keeps keys in Worker memory, persists provider selec
   // Changing the model keeps the conversation: the session follows the new model.
   assert.equal(backend.activeSessionRecord().id, original); assert.equal(backend.activeSessionRecord().provider, 'gemini'); assert.equal((await backend.bootstrap()).provider, 'gemini'); assert.equal((await backend.bootstrap()).ready, true);
   assert.ok(requests.every(url => !url.includes('PRIVATE'))); assert.ok(!JSON.stringify(await storage.all('sessions')).includes('PRIVATE')); assert.ok(!JSON.stringify(await storage.all('settings')).includes('PRIVATE'));
-  assert.equal(backend.state.maxOutputTokens, 2048); assert.equal(backend.state.contextLength, 8192);
+  assert.equal(backend.state.maxOutputTokens, undefined); assert.equal(backend.state.contextLength, 8192);
   const reopened = await BrowserHarness.open({ storage, library, seed: {} }); assert.equal((await reopened.bootstrap()).ready, false); assert.equal(reopened.state.provider, 'gemini');
   await assert.rejects(collect(reopened.submit(action)), /API key/); await assert.rejects(collect(reopened.compact()), /API key/); assert.match(String((await reopened.explore({ ...action })).template), /API key/);
   const retained = backend.activeSessionRecord().id; await backend.configureModel({ provider: 'gemini', apiKey: 'PRIVATE' }); assert.equal(backend.activeSessionRecord().id, retained);
@@ -96,7 +96,7 @@ test('Node startup/cloud configuration and HTTP use environment credentials and 
   const root = await mkdtemp(path.join(tmpdir(), 'provider-start-')); t.after(() => rm(root, { recursive: true, force: true }));
   for (const provider of ['openai', 'anthropic'] as const) {
     const env = { MYHARNESS_ROOT: root, MYHARNESS_WORKSPACE: root, MYHARNESS_SESSIONS: path.join(root, provider), MYHARNESS_PROVIDER: provider, MYHARNESS_MODEL: 'test', OPENAI_API_KEY: 'secret', ANTHROPIC_API_KEY: 'secret' };
-    const harness = await loadHarness(env); assert.equal(harness.state.provider, provider); assert.equal(harness.state.maxOutputTokens, 2048);
+    const harness = await loadHarness(env); assert.equal(harness.state.provider, provider); assert.equal(harness.state.maxOutputTokens, undefined);
     await loadHarness({ ...env, MYHARNESS_MAX_OUTPUT_TOKENS: '1000' });
     await assert.rejects(loadHarness({ ...env, MYHARNESS_MAX_OUTPUT_TOKENS: '9000' }), /smaller/);
   }
@@ -110,7 +110,7 @@ test('Node startup/cloud configuration and HTTP use environment credentials and 
   const injected = new NodeHarness({ workspace: root, model: 'x', contextLength: 100, ollama: { async *streamChat() {} } }); await assert.rejects(injected.configureModel({ mode: 'demo' }), /injected/); injected.forgetApiKey();
 });
 
-test('model UI controller starts sessions and applies budgets, updates state without reload and displays failures', async () => {
+test('model UI controller starts sessions, updates state without reload and displays failures', async () => {
   let calls: { action: string; payload: unknown }[] = [], shown: unknown, status = '', error: unknown;
   const statuses: string[] = [];
   const controls = new ModelControls({ async call(action, payload) { calls.push({ action, payload }); if (error) throw error; return { provider: 'gemini' }; } },
@@ -118,9 +118,8 @@ test('model UI controller starts sessions and applies budgets, updates state wit
   await controls.newSession(); assert.deepEqual(calls.map(call => call.action), ['configureModelAndNewSession', 'bootstrap']);
   assert.deepEqual(calls[0]!.payload, { provider: 'gemini', model: 'g', contextLength: 4096 }); assert.deepEqual(shown, { provider: 'gemini' }); assert.deepEqual(statuses, ['Creating session…', '']);
   calls = []; await controls.emptySession(); assert.deepEqual(calls, [{ action: 'newSession', payload: {} }, { action: 'bootstrap', payload: undefined }]); assert.equal(status, '');
-  calls = []; await controls.apply(); assert.deepEqual(calls, [{ action: 'configureModel', payload: { provider: 'gemini', model: 'g', contextLength: 4096 } }, { action: 'bootstrap', payload: undefined }]);
   error = new Error('invalid key'); calls = []; await controls.newSession(); assert.equal(status, 'invalid key'); assert.deepEqual(calls.map(call => call.action), ['configureModelAndNewSession']);
-  error = 'offline'; await controls.apply(); assert.equal(status, 'offline');
+  error = 'offline'; await controls.emptySession(); assert.equal(status, 'offline');
 });
 
 test('incomplete, limited, refused and unmeasured replies never execute tools', async t => {
