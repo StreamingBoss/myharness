@@ -71,7 +71,7 @@ test('a recorded session is played step by step with no model, or continued, fro
   await Promise.all([page.waitForNavigation(), page.locator('#player-continue').click()]); await ready(page);
   assert.equal(await page.locator('#player').isHidden(), true); assert.equal(await page.locator('#input-row').isVisible(), true);
   assert.match(await page.locator('#session-title').innerText(), /continued from step \d+/);
-  assert.equal(await page.locator('#messages .msg.user').count(), 1); assert.equal(await page.locator('#connect-card').isVisible(), true);
+  assert.equal(await page.locator('#messages .msg.user').count(), 1); assert.equal(await page.locator('#model-chip.disconnected').count(), 1);
 
   // Closing a replay returns to the current session.
   await openSessions(page); await page.locator('#session-select').selectOption('recorded:en/example.json'); await page.locator('#load-session').click();

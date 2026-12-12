@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { chromium, type Page } from 'playwright';
-import { closePanels, openAdvanced, openSessions, openSettings, openTools } from './ui-panels.js';
+import { closePanels, openAdvanced, openSessions, openSettings, openTools, openConnect } from './ui-panels.js';
 import { DemoModel } from '../src/browser/demo.js';
 import type { ModelRequest } from '../src/core.js';
 import { FixtureServer } from './mcp-fixture.js';
@@ -29,7 +29,7 @@ async function send(page: Page, message: string) {
 }
 /** Connects an Ollama server at this address through Settings: the connect card, opened in the drawer. */
 async function connectOllama(page: Page, url: string) {
-  await openSettings(page); await page.locator('#browser-change-model').click(); await page.locator('#connect-choose-ollama').click();
+  await openConnect(page); await page.locator('#connect-choose-ollama').click();
   const details = page.locator('#connect-ollama details');
   if (!(await details.evaluate(node => (node as HTMLDetailsElement).open))) await details.locator('summary').click();
   await page.locator('#connect-ollama-url').fill(url); await page.locator('#connect-ollama-url').press('Tab');
@@ -78,6 +78,9 @@ test('first visit: the connect card reaches Ollama or explains how to allow this
   await context.route('http://localhost:11434/**', route => { local.push(route.request().url()); return route.abort(); });
   await page.goto(base + '/?database=connect-ollama'); await ready(page);
   const card = page.locator('#connect-card');
+  // Nothing opens by itself: the red badge is the way in, and the menu opens under it with no choice made yet.
+  assert.equal(await card.isVisible(), false); assert.equal(await page.locator('#model-chip.disconnected').count(), 1); assert.equal(await page.locator('#model-chip').getAttribute('aria-expanded'), 'false');
+  await openConnect(page); assert.equal(await page.locator('#model-chip').getAttribute('aria-expanded'), 'true');
   assert.equal(await card.isVisible(), true); assert.equal(await page.locator('#connect-key').isVisible(), false); assert.equal(await page.locator('#connect-ollama').isVisible(), false);
   assert.deepEqual(local, []);
   // Ollama is not reachable: the card explains the one step it cannot do for the user, with this page's origin filled in.
@@ -96,8 +99,7 @@ test('first visit: the connect card reaches Ollama or explains how to allow this
   await page.locator('#connect-go').click();
   await card.waitFor({ state: 'hidden' });
   assert.equal(await page.locator('#model-name').innerText(), 'Ollama · qwen3:8b');
-  await openSettings(page); assert.match(await page.locator('#browser-mode-label').innerText(), /Ollama · qwen3:8b · ready/);
-  assert.equal(await page.locator('#browser-change-model').innerText(), 'Change model or key…'); assert.equal(await page.locator('#browser-forget-key').isVisible(), false);
+  assert.equal(await page.locator('#model-chip.disconnected').count(), 0); assert.equal(await page.locator('#browser-forget-key').isVisible(), false);
   // The choice is remembered: a returning visitor goes straight to the harness.
   await page.reload(); await ready(page); assert.equal(await card.isVisible(), false);
 
@@ -105,7 +107,7 @@ test('first visit: the connect card reaches Ollama or explains how to allow this
   await context.route('https://api.openai.com/v1/models', route => route.fulfill({ json: { data: [{ id: 'gpt-test' }, { id: 'text-embedding' }] } }));
   await context.route('https://api.openai.com/v1/models/gpt-test', route => route.fulfill({ json: { id: 'gpt-test' } }));
   await keyed.goto(base + '/?database=connect-key'); await ready(keyed);
-  await keyed.locator('#connect-choose-key').click(); await keyed.locator('#connect-provider').selectOption('openai');
+  await openConnect(keyed); await keyed.locator('#connect-choose-key').click(); await keyed.locator('#connect-provider').selectOption('openai');
   await keyed.locator('#connect-list').click(); assert.equal(await keyed.locator('#connect-status').innerText(), 'Paste your API key first.');
   await keyed.locator('#connect-api-key').fill('PRIVATE_TEST_KEY'); await keyed.locator('#connect-list').click();
   await keyed.locator('#connect-go').waitFor(); assert.equal(await keyed.locator('#connect-model').inputValue(), 'gpt-test');
@@ -118,12 +120,29 @@ test('first visit: the connect card reaches Ollama or explains how to allow this
     database.close(); return JSON.stringify(dump) + JSON.stringify({ ...localStorage }) + location.href;
   });
   assert.match(stored, /gpt-test/); assert.doesNotMatch(stored, /PRIVATE_TEST_KEY/);
-  // After a reload the key is gone, so the card comes back and says why.
+  // After a reload the key is gone: the badge turns red, and the menu, once opened, says why.
   await keyed.reload(); await ready(keyed);
-  assert.equal(await keyed.locator('#connect-card').isVisible(), true); assert.equal(await keyed.locator('#connect-provider').inputValue(), 'openai');
-  assert.match(await keyed.locator('#connect-status').innerText(), /keys are never saved/);
-  // "Not now" hides the card so saved sessions stay readable.
+  assert.equal(await keyed.locator('#connect-card').isVisible(), false); assert.equal(await keyed.locator('#model-chip.disconnected').count(), 1);
+  await openConnect(keyed); assert.equal(await keyed.locator('#connect-provider').inputValue(), 'openai');
+  assert.match(await keyed.locator('#connect-status').innerText(), /used an API key/);
+  // Close, Escape and a click outside all close the menu.
   await keyed.locator('#connect-dismiss').click(); assert.equal(await keyed.locator('#connect-card').isVisible(), false);
+  await openConnect(keyed); await keyed.keyboard.press('Escape'); assert.equal(await keyed.locator('#connect-card').isVisible(), false);
+  await openConnect(keyed); await keyed.locator('#messages').click({ position: { x: 5, y: 5 } }); assert.equal(await keyed.locator('#connect-card').isVisible(), false);
+  await openConnect(keyed); await keyed.locator('#model-chip').click(); assert.equal(await keyed.locator('#connect-card').isVisible(), false);
+  // Reconnect automatically: the connection, key included, is kept in this browser and restored on the next visit.
+  await openConnect(keyed); await keyed.locator('#connect-auto').check();
+  await keyed.locator('#connect-api-key').fill('PRIVATE_TEST_KEY'); await keyed.locator('#connect-list').click();
+  await keyed.locator('#connect-go').click(); await keyed.locator('#connect-card').waitFor({ state: 'hidden' });
+  await keyed.reload(); await ready(keyed);
+  assert.equal(await keyed.locator('#model-name').innerText(), 'OpenAI · gpt-test'); assert.equal(await keyed.locator('#model-chip.disconnected').count(), 0);
+  await openConnect(keyed); assert.equal(await keyed.locator('#connect-auto').isChecked(), true);
+  // Forget API key sits in the same menu and removes the saved key too.
+  await keyed.locator('#browser-forget-key').click(); await keyed.locator('#model-chip.disconnected').waitFor();
+  await keyed.reload(); await ready(keyed); assert.equal(await keyed.locator('#model-chip.disconnected').count(), 1);
+  // Switching it off deletes the saved connection.
+  await openConnect(keyed); await keyed.locator('#connect-auto').uncheck();
+  await keyed.waitForFunction(async () => { const database = await new Promise<IDBDatabase>(resolve => { const request = indexedDB.open('connect-key'); request.onsuccess = () => resolve(request.result); }); const value = await new Promise(resolve => { const request = database.transaction('settings').objectStore('settings').get('auto-reconnect'); request.onsuccess = () => resolve(request.result); }); database.close(); return value === undefined; });
   assert.deepEqual(errors, []);
 });
 
@@ -160,7 +179,7 @@ test('token viewer: one click connects the tokenizer helper, token pieces appear
   await context.route('http://127.0.0.1:5002/**', route => { helperRequests++; return route.continue({ url: route.request().url().replace('http://127.0.0.1:5002', helperURL) }); });
   await page.goto(base + '/?database=token-helper'); await ready(page);
   // Ollama at another address is connected from the card.
-  await page.locator('#connect-choose-ollama').click(); await page.locator('#connect-ollama-help').waitFor();
+  await openConnect(page); await page.locator('#connect-choose-ollama').click(); await page.locator('#connect-ollama-help').waitFor();
   await page.getByText('Ollama runs at another address', { exact: true }).click();
   await page.locator('#connect-ollama-url').fill(modelURL); await page.locator('#connect-ollama-url').press('Tab');
   await page.locator('#connect-go').click(); await page.locator('#connect-card').waitFor({ state: 'hidden' });
@@ -214,11 +233,12 @@ test('static browser distribution runs the backend in a Worker, saves sessions/f
   await page.goto(base + '/?database=distribution'); await ready(page);
   assert.equal((await fetch(base + '/guide.html')).status, 404);
   // Nothing contacts a model service until the user asks: no local-network probe on page load.
-  assert.equal(await page.locator('#connect-card').isVisible(), true); assert.deepEqual(requests.filter(url => url.includes('11434')), []);
-  // Settings shows a summary, not a second set of model controls.
-  await openSettings(page); assert.match(await page.locator('#browser-mode-label').innerText(), /no model connected/);
+  assert.equal(await page.locator('#connect-card').isVisible(), false); assert.deepEqual(requests.filter(url => url.includes('11434')), []);
+  // The badge is the only place to connect a model: Settings has no model controls.
+  assert.equal(await page.locator('#model-name').innerText(), 'no model connected'); assert.equal(await page.locator('#model-chip.disconnected').count(), 1);
+  await openSettings(page); assert.equal(await page.locator('#settings-drawer #connect-card, #browser-change-model, #browser-mode-label').count(), 0);
   assert.equal(await page.locator('#settings-drawer select#browser-model-mode, #settings-drawer #browser-api-key').count(), 0);
-  assert.equal(await page.locator('#browser-change-model').innerText(), 'Connect a model…'); assert.equal(await page.locator('#browser-forget-key').isVisible(), false);
+  assert.equal(await page.locator('#browser-forget-key').isVisible(), false);
   assert.match(await page.locator('#browser-workspace-label').innerText(), /virtual workspace/);
   assert.equal(await page.locator('#browser-examples').count(), 0);
   assert.equal(await page.getByText('How this version works', { exact: true }).count(), 0);
@@ -229,10 +249,10 @@ test('static browser distribution runs the backend in a Worker, saves sessions/f
   assert.match(await page.locator('#browser-budgets-ollama').innerText(), /reserve less memory/); assert.equal(await page.locator('#browser-budgets-hosted').isVisible(), false);
   assert.equal(await page.locator('#browser-context-limit').inputValue(), '8192'); assert.equal(await page.locator('#browser-output-limit').inputValue(), '2048');
   assert.match(await page.locator('#browser-token-budgets').textContent() || '', /configured budgets.*not the model’s advertised limits/);
-  // "Connect a model…" moves the first-run card into the drawer, where its dismiss button reads Cancel.
-  await page.locator('#browser-change-model').click();
-  assert.equal(await page.locator('#settings-connect #connect-card').isVisible(), true);
-  assert.equal(await page.locator('#connect-dismiss').innerText(), 'Cancel'); assert.equal(await page.locator('#connect-provider option[value=demo]').count(), 0);
+  // The badge opens the connection menu; the scripted demo is not offered.
+  await openConnect(page);
+  assert.equal(await page.locator('#connect-card').isVisible(), true);
+  assert.equal(await page.locator('#connect-dismiss').innerText(), 'Close'); assert.equal(await page.locator('#connect-provider option[value=demo]').count(), 0);
   await page.locator('#connect-choose-key').click(); await page.locator('#connect-provider').selectOption('openai');
   await page.context().route('https://api.openai.com/v1/models', route => route.fulfill({ json: { data: [{ id: 'gpt-test' }, { id: 'text-embedding' }] } }));
   await page.locator('#connect-api-key').fill('test-key'); await page.locator('#connect-list').click(); await page.locator('#connect-go').waitFor();
@@ -261,13 +281,13 @@ test('static browser distribution runs the backend in a Worker, saves sessions/f
   await new Promise<void>(resolve => ollama.listen(0, '127.0.0.1', resolve)); t.after(() => ollama.close());
   const address = ollama.address(); assert.ok(address && typeof address !== 'string');
   const modelURL = `http://127.0.0.1:${address.port}`;
-  await openSettings(page); await page.locator('#browser-change-model').click(); await page.locator('#connect-choose-ollama').click(); await page.locator('#connect-go').waitFor();
+  await openConnect(page); await page.locator('#connect-choose-ollama').click(); await page.locator('#connect-go').waitFor();
   await page.getByText('Ollama runs at another address', { exact: true }).click();
   await page.locator('#connect-ollama-url').fill(modelURL); await page.locator('#connect-ollama-url').press('Tab');
   await page.waitForFunction(() => document.querySelector('#connect-model option[value="small:4b"]'));
   await page.locator('#connect-model').selectOption('small:4b'); await page.locator('#connect-go').click();
   await page.locator('#connect-card').waitFor({ state: 'hidden' });
-  assert.match(await page.locator('#browser-mode-label').innerText(), /Ollama · small:4b · ready/);
+  assert.match(await page.locator('#model-name').innerText(), /Ollama · small:4b/);
   await openSessions(page); assert.equal(await page.getByRole('button', { name: 'New Session', exact: true }).count(), 1);
   await openSessions(page); assert.equal(await page.locator('#session-bar #new-session').isVisible(), true);
   await openSettings(page); assert.equal(await page.locator('#settings-drawer #new-session').count(), 0);
@@ -284,7 +304,7 @@ test('static browser distribution runs the backend in a Worker, saves sessions/f
   await openSessions(page); assert.equal(await page.locator('#session-select option').count(), sessionCount + 1);
   await openSessions(page); assert.equal(await page.locator('#session-select option').evaluateAll((options, id) => options.some(option => (option as HTMLOptionElement).value === id), configuredSession), true);
   await page.reload(); await ready(page);
-  await openSettings(page); assert.equal(page.workers().length, 1); assert.match(await page.locator('#browser-mode-label').innerText(), /Ollama · small:4b · ready/);
+  await openSettings(page); assert.equal(page.workers().length, 1); assert.match(await page.locator('#model-name').innerText(), /Ollama · small:4b/);
   assert.equal(await page.locator('#connect-card').isVisible(), false);
   await openTools(page); const offered = await page.locator('.tool-checkbox').evaluateAll(boxes => boxes.map(box => (box as HTMLInputElement).value));
   assert.equal(offered.length, 12); for (const hidden of ['run_command', 'web_search', 'git_status', 'git_commit']) assert.equal(offered.includes(hidden), false); assert.ok(offered.includes('delete_file'));
@@ -402,14 +422,14 @@ test('browser Worker connects to Ollama and reads/edits native filesystem handle
   await openSettings(page); await Promise.all([page.waitForEvent('load'), page.locator('#browser-local-folder').click()]); await ready(page);
   await openSettings(page); assert.match(await page.locator('#browser-workspace-label').innerText(), /direct disk access/);
   await connectOllama(page, 'http://127.0.0.1:' + address.port); await ready(page);
-  await openSettings(page); assert.match(await page.locator('#browser-mode-label').innerText(), /Ollama · .* · ready/);
+  await openSettings(page); assert.match(await page.locator('#model-name').innerText(), /Ollama · .*/);
   await send(page, 'Edit my local code'); await page.getByRole('button', { name: 'Approve', exact: true }).waitFor();
   const disk = () => page.evaluate(async () => { const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('local-code'); return (await (await folder.getFileHandle('main.py')).getFile()).text(); });
   assert.equal(await disk(), 'print("hello")\n'); await page.getByRole('button', { name: 'Approve', exact: true }).click();
   await page.getByText('Local code updated through the browser harness', { exact: true }).first().waitFor(); assert.equal(await disk(), 'print("updated")\n');
   assert.ok(requests.some(request => request.messages?.some(message => message.role === 'tool' && message.content.includes('main.py'))));
   await page.waitForFunction(() => !(document.querySelector('#send') as HTMLButtonElement).disabled && (document.querySelector('#stop') as HTMLButtonElement).hidden); await page.reload(); await ready(page);
-  await openSettings(page); assert.match(await page.locator('#browser-mode-label').innerText(), /Ollama · .* · ready/); assert.match(await page.locator('#browser-workspace-label').innerText(), /direct disk access/); assert.equal(await disk(), 'print("updated")\n');
+  await openSettings(page); assert.match(await page.locator('#model-name').innerText(), /Ollama · .*/); assert.match(await page.locator('#browser-workspace-label').innerText(), /direct disk access/); assert.equal(await disk(), 'print("updated")\n');
   assert.equal(await page.locator('#connect-ollama-url').inputValue(), 'http://127.0.0.1:' + address.port);
   assert.deepEqual(errors, []);
 });

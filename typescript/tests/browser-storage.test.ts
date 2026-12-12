@@ -5,6 +5,7 @@ import { BrowserStorage, MemoryStorage } from '../src/browser/storage.js';
 import { BrowserSessions } from '../src/browser/sessions.js';
 import { createSession } from '../src/sessions.js';
 import { loadBrowserHarness } from '../src/browser/startup.js';
+import { BrowserHarness } from '../src/browser/harness.js';
 import * as sdk from '../src/browser/index.js';
 
 function global(t: { after(callback: () => void): void }, name: string, value: unknown) {
@@ -76,11 +77,33 @@ test('browser startup loads the packaged library, reports fetch failures and clo
   assert.equal(stale.state.model, 'qwen3:8b'); assert.equal(stale.state.provider, 'ollama'); assert.equal((await stale.bootstrap()).model_connected, false);
   assert.equal((await stale.getSession(demoSession)).model, 'scripted-demo');
   const reopened = await loadBrowserHarness('startup', 'http://static/library.json');
+  assert.equal((await loadBrowserHarness('startup', 'http://static/library.json', true)).activeSessionRecord().id, reopened.activeSessionRecord().id);
   assert.equal(reopened.activeSessionRecord().id, stale.activeSessionRecord().id); assert.equal(reopened.state.provider, 'ollama');
   assert.ok(sdk.BrowserHarness); assert.ok(sdk.WorkerClient); assert.ok(sdk.DemoModel); assert.ok(sdk.OllamaAdapter);
   t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 404 })); await assert.rejects(loadBrowserHarness('failed', 'http://static/library.json'), /instruction library/);
   t.mock.method(globalThis, 'fetch', async () => Response.json({ ...library, workspace: { '.': '' } }));
   await assert.rejects(loadBrowserHarness('bad', 'http://static/library.json'), /name/);
+});
+
+test('a fresh visit opens on an empty session with the latest model; a reload reopens the latest session', async t => {
+  const storage = await BrowserStorage.open('fresh', new IDBFactory()); t.after(() => storage.close());
+  const options = { model: 'scripted-demo', storage, library: { agents: {}, prompts: {}, skills: {} }, seed: { 'README.md': 'Hello\n' } };
+  const turn = { message: 'hello', useMemory: true, tools: [], askApproval: true, agent: '', prompt: '' };
+  // Nothing saved yet: the first visit keeps the one empty session.
+  const first = await BrowserHarness.open({ ...options, fresh: true }), used = first.activeSessionRecord().id;
+  assert.equal((await first.listSessions()).length, 1);
+  for await (const _event of first.submit(turn)) { /* one saved turn */ }
+  // A reload reopens it; a fresh visit opens a new empty session and keeps the used one in the list.
+  assert.equal((await BrowserHarness.open(options)).activeSessionRecord().id, used);
+  const visit = await BrowserHarness.open({ ...options, fresh: true }), empty = visit.activeSessionRecord();
+  assert.notEqual(empty.id, used); assert.deepEqual([empty.events, empty.memory, empty.model], [[], [], 'scripted-demo']);
+  assert.deepEqual((await visit.listSessions()).map(record => record.id).sort(), [empty.id, used].sort());
+  // The next fresh visit reuses the session that is still empty: empty sessions do not pile up.
+  const again = await BrowserHarness.open({ ...options, fresh: true });
+  assert.equal(again.activeSessionRecord().id, empty.id); assert.equal((await again.listSessions()).length, 2);
+  // Memory alone (a session whose transcript was not kept) also counts as used.
+  const record = await again.getSession(empty.id); record.memory.push({ role: 'user', content: 'kept' }); await new BrowserSessions(storage).save(record);
+  assert.notEqual((await BrowserHarness.open({ ...options, fresh: true })).activeSessionRecord().id, empty.id);
 });
 
 test('Worker entrypoint loads its own backend and dispatches messages without a DOM', async t => {

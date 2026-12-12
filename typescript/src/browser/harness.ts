@@ -29,6 +29,8 @@ export interface BrowserOptions {
   modelPort?: ModelPort; model?: string; contextLength?: number; approvalTimeoutMs?: number;
   mcpTimeouts?: { connectTimeoutMs?: number; probeTimeoutMs?: number };
   allowSubagents?: boolean;
+  /** A new visit: open on an empty session instead of the latest saved one. */
+  fresh?: boolean;
   orchestrationLimits?: Partial<OrchestrationLimits>;
   runtime?: Partial<RuntimePort>;
   childTools?: string[];
@@ -39,8 +41,13 @@ interface McpConfigHolder { value?: unknown }
 type ResolvedBrowserOptions = BrowserOptions & Required<Pick<BrowserOptions, 'allowSubagents' | 'childTools' | 'childRoutes'>>;
 
 /** Complete browser backend. It runs directly or in a Worker, without a page. */
+/** Settings entry of "reconnect automatically": present while it is on, with the connection to restore once one was made. */
+const AUTO_RECONNECT = 'auto-reconnect';
+
 export class BrowserHarness extends Harness {
   private runtime!: RuntimePort;
+  /** Keys and server addresses given in this page load, by provider: what a saved connection is written from. */
+  private readonly credentials = new Map<string, { apiKey?: string; url?: string }>();
   /** Optional tokenizer helper on this computer. `helperEndpoint` is the remembered choice; `helper` the live connection. */
   private helper: TokenHelperClient | undefined;
   private helperEndpoint: string | undefined;
@@ -93,7 +100,7 @@ export class BrowserHarness extends Harness {
     const helper = await options.storage.get<{ endpoint: string }>('settings', 'tokenizer-helper');
     const harness = new BrowserHarness({ ...options, allowSubagents: settings?.allowSubagents ?? options.allowSubagents ?? false, childTools: settings?.childTools ?? options.childTools ?? [], childRoutes: settings?.childRoutes ?? options.childRoutes ?? [] }, projects, workspace, router);
     harness.helperEndpoint = helper?.endpoint;
-    await harness.initialize();
+    await harness.initialize(options.fresh);
     // A session saved by the retired scripted demo would stay active and be copied by every new session, and "New session" would then
     // try to reach Ollama first and leave the demo in place. Open on a fresh session with the default local model instead; the old one
     // stays in the list. Only a build that predates the "keep-demo" mark can have saved such a session: choosing the demo on purpose
@@ -103,6 +110,11 @@ export class BrowserHarness extends Harness {
       router.selected = 'ollama';
       await options.storage.put('settings', 'model-connected', false);
       await harness.newSession();
+    }
+    const reconnect = await options.storage.get<{ connection?: ModelConfiguration }>('settings', AUTO_RECONNECT);
+    if (reconnect?.connection) {
+      // "Reconnect automatically": when the provider cannot be reached now, the page reports no model connected and the saved connection stays.
+      try { await harness.configureModel(reconnect.connection); } catch { /* reported by bootstrap as not connected */ }
     }
     return harness;
   }
@@ -167,18 +179,43 @@ export class BrowserHarness extends Harness {
     return this.reloadMcp();
   }
 
-  /** Remembers that the user chose a model. Credentials are never stored, so a cloud provider is not ready again after a reload. */
+  /**
+   * Remembers that the user chose a model. A key is stored only while "reconnect automatically" is on, in the saved connection
+   * (browser settings, never a session or an export); otherwise a cloud provider is not ready again after a reload.
+   */
   override async configureModel(raw: ModelConfiguration, startNewSession = false): Promise<void> {
     await super.configureModel(raw, startNewSession);
     await this.browser.storage.put('settings', 'model-connected', true);
     await this.browser.storage.put('settings', 'keep-demo', raw.provider === 'demo' || raw.mode === 'demo');
+    const provider = this.state.provider!;
+    this.credentials.set(provider, { ...this.credentials.get(provider), ...(raw.apiKey !== undefined ? { apiKey: raw.apiKey } : {}), ...(raw.url !== undefined ? { url: raw.url } : {}) });
+    await this.saveConnection();
+  }
+  /** Writes the current connection, with its key, when "reconnect automatically" is on and a real model is connected. */
+  private async saveConnection(): Promise<void> {
+    if (await this.browser.storage.get('settings', AUTO_RECONNECT) === undefined || (await this.bootstrap()).model_connected !== true) return;
+    const provider = this.state.provider!;
+    await this.browser.storage.put('settings', AUTO_RECONNECT, { connection: { provider, model: this.state.model, ...this.credentials.get(provider), contextLength: this.state.contextLength,
+      ...(this.state.maxOutputTokens !== undefined ? { maxOutputTokens: this.state.maxOutputTokens } : {}) } });
+  }
+  /** On: the connection, API key included, is kept in this browser and restored when the page opens. Off: it is deleted. */
+  async setAutoReconnect(enabled: boolean): Promise<void> {
+    if (!enabled) { await this.browser.storage.delete('settings', AUTO_RECONNECT); return; }
+    await this.browser.storage.put('settings', AUTO_RECONNECT, {});
+    await this.saveConnection();
+  }
+  /** Also removes the key from the saved connection; "reconnect automatically" stays on for the next connection. */
+  override async forgetApiKey(): Promise<void> {
+    super.forgetApiKey();
+    this.credentials.delete(this.state.provider!);
+    if (await this.browser.storage.get('settings', AUTO_RECONNECT) !== undefined) await this.browser.storage.put('settings', AUTO_RECONNECT, {});
   }
 
   override async bootstrap(): Promise<Record<string, unknown>> {
     const state = await super.bootstrap();
-    // The page shows its connect card from this flag: a real model was chosen and its provider can be called now.
+    // The page's model badge follows this flag: a real model was chosen and its provider can be called now.
     const connected = state.ready === true && state.provider !== 'demo' && await this.browser.storage.get<boolean>('settings', 'model-connected') === true;
-    return { ...state, model_connected: connected, tokenizer: this.tokenizerStatus(), workspace_kind: this.projects.get(this.state.workspace)?.handle ? 'local folder (direct disk access)' : 'virtual workspace (browser storage)', ollama_url: await this.browser.storage.get<string>('settings', 'ollama-url') ?? 'http://localhost:11434' };
+    return { ...state, model_connected: connected, auto_reconnect: await this.browser.storage.get('settings', AUTO_RECONNECT) !== undefined, tokenizer: this.tokenizerStatus(), workspace_kind: this.projects.get(this.state.workspace)?.handle ? 'local folder (direct disk access)' : 'virtual workspace (browser storage)', ollama_url: await this.browser.storage.get<string>('settings', 'ollama-url') ?? 'http://localhost:11434' };
   }
 
   async listModels(raw: ModelConfiguration): Promise<ModelOption[]> {

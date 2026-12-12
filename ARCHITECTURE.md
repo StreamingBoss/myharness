@@ -172,7 +172,7 @@ DOM or Worker; native Chromium tests also execute the packaged Worker without UI
 RPC actions include `bootstrap`, `chat`, `compact`, `approve`, `stop`, `reset`,
 `explore`, `project`, `browse`, `sessions`, `newSession`, `getSession`,
 `patchSession`, `renameSession`, `deleteSession`, `activateSession`, `importSession`, `importProject`,
-`exportProject`, `attachLocalFolder`, `configureModel`, `tokenize`, `mcp`,
+`exportProject`, `attachLocalFolder`, `configureModel`, `setAutoReconnect`, `tokenize`, `mcp`,
 `reloadMcp`, `addMcp`, `configureMcp`, `mcpRegistry` and `previewMcp`.
 Streams return the same structured core events. Ending a stream cancels its turn.
 An unanswered approval always denies on timeout or cancellation.
@@ -307,11 +307,13 @@ requires idle configuration and starts a new session for changed selections.
 
 The browser edition has one page. `BrowserHarness.bootstrap` reports
 `model_connected`: true once `configureModel` has succeeded for a real provider
-and that provider can be called now. The backend stores that a model was chosen,
-never a credential, so a cloud provider is not connected again after a reload
-while a chosen Ollama model is. `typescript/ui/connect-card.ts` is a view
-controller: it shows the first-run card while `model_connected` is false, and
-forwards `listModels`, `configureModel` and `bootstrap`. It makes no harness
+and that provider can be called now. The backend stores that a model was chosen.
+It stores a credential only while the user switches on "reconnect automatically"
+(`setAutoReconnect`, settings entry `auto-reconnect`, never a session or export) and
+then reconnects on opening; otherwise a cloud provider is not connected again after a
+reload while a chosen Ollama model is. `typescript/ui/connect-card.ts` is a view
+controller: the connection menu, opened from the model badge, which forwards
+`listModels`, `configureModel`, `setAutoReconnect` and `bootstrap`. It makes no harness
 decision and is not needed to run the backend. Nothing contacts a model service
 until the user chooses one.
 

@@ -7,6 +7,13 @@ export async function openSettings(page: Page): Promise<void> {
   await page.locator('#open-settings').click();
 }
 
+/** The connection menu opens from the model badge; it is the only place to connect a model. */
+export async function openConnect(page: Page): Promise<void> {
+  if (!(await page.locator('#connect-card').isHidden())) return;
+  if (!(await page.locator('#settings-drawer').isHidden()) || !(await page.locator('#sessions-panel').isHidden())) await page.keyboard.press('Escape');
+  await page.locator('#model-chip').click();
+}
+
 export async function openSessions(page: Page): Promise<void> {
   if (!(await page.locator('#sessions-panel').isHidden())) return;
   if (!(await page.locator('#settings-drawer').isHidden())) await page.keyboard.press('Escape');

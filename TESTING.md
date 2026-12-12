@@ -145,8 +145,10 @@ memory, compact and cancel. Use ephemeral ports or 5001, never 5000.
 ## Connect card and tokenizer helper verification
 
 `connect-backend.test.ts` checks, without a UI, that the browser backend reports
-`model_connected` only after a real model is chosen, that a key is never stored,
-and that a cloud session is not connected after a reload.
+`model_connected` only after a real model is chosen, that a key is not stored
+and a cloud session is not connected after a reload, and that "reconnect
+automatically" keeps the connection and key in one settings entry, restores it on
+opening and deletes it when switched off or forgotten.
 `connect-card.test.ts` drives the card's view controller with a scripted client:
 both paths, the Ollama help with this page's origin, failures, stale model lists
 and dismissal. `browser-distribution.test.ts` runs the same flow in Chromium
