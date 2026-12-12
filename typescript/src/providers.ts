@@ -37,7 +37,7 @@ export class ProviderRouter implements ModelAdapter {
   setKey(provider: Provider, key: string): void { this.keys.set(provider, key); }
   setBase(provider: Provider, url: string): void { this.bases.set(provider, customEndpoint(url)); }
   clearKeys(): void { this.keys.clear(); }
-  forget(provider: Provider): void { this.keys.delete(provider); }
+  forget(provider: Provider): void { this.keys.delete(provider); this.bases.delete(provider); }
   setLegacy(provider: Provider, port: ModelPort): void { this.ports[provider] = port; }
   adapter(provider: string = this.selected, key?: string, url?: string): ModelAdapter {
     const name = providerName(provider);

@@ -110,7 +110,7 @@ test('Node startup/cloud configuration and HTTP use environment credentials and 
   const injected = new NodeHarness({ workspace: root, model: 'x', contextLength: 100, ollama: { async *streamChat() {} } }); await assert.rejects(injected.configureModel({ mode: 'demo' }), /injected/); injected.forgetApiKey();
 });
 
-test('model UI controller starts sessions and forgets keys, updates state without reload and displays failures', async () => {
+test('model UI controller starts sessions and applies budgets, updates state without reload and displays failures', async () => {
   let calls: { action: string; payload: unknown }[] = [], shown: unknown, status = '', error: unknown;
   const statuses: string[] = [];
   const controls = new ModelControls({ async call(action, payload) { calls.push({ action, payload }); if (error) throw error; return { provider: 'gemini' }; } },
@@ -118,10 +118,9 @@ test('model UI controller starts sessions and forgets keys, updates state withou
   await controls.newSession(); assert.deepEqual(calls.map(call => call.action), ['configureModelAndNewSession', 'bootstrap']);
   assert.deepEqual(calls[0]!.payload, { provider: 'gemini', model: 'g', contextLength: 4096 }); assert.deepEqual(shown, { provider: 'gemini' }); assert.deepEqual(statuses, ['Creating session…', '']);
   calls = []; await controls.emptySession(); assert.deepEqual(calls, [{ action: 'newSession', payload: {} }, { action: 'bootstrap', payload: undefined }]); assert.equal(status, '');
-  calls = []; await controls.forget(); assert.deepEqual(calls.map(call => call.action), ['forgetApiKey', 'bootstrap']);
   calls = []; await controls.apply(); assert.deepEqual(calls, [{ action: 'configureModel', payload: { provider: 'gemini', model: 'g', contextLength: 4096 } }, { action: 'bootstrap', payload: undefined }]);
   error = new Error('invalid key'); calls = []; await controls.newSession(); assert.equal(status, 'invalid key'); assert.deepEqual(calls.map(call => call.action), ['configureModelAndNewSession']);
-  error = 'offline'; await controls.forget(); assert.equal(status, 'offline');
+  error = 'offline'; await controls.apply(); assert.equal(status, 'offline');
 });
 
 test('incomplete, limited, refused and unmeasured replies never execute tools', async t => {

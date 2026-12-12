@@ -385,6 +385,7 @@ async function sendMessage() {
 
   input.value = "";
   fitInput();
+  if (/^\/model(\s|$)/.test(text)) { await modelCommand(text); return; }
   if (turnRunning) { queuedMessages.push(text); showQueue(); return; }
   if (!(await confirmSetupChanges(text))) return;
   let next = text;
@@ -394,6 +395,25 @@ async function sendMessage() {
     next = queuedMessages.shift();
     showQueue();
   }
+}
+
+// "/model name" or "/model name:provider" changes the model from the chat, like the connection menu. It is not sent to the model;
+// the backend chooses among the providers added in the menu, and the next message records the change.
+async function modelCommand(text) {
+  if (!window.MYHARNESS_FETCH) { addDivider(t("— /model works in the browser edition, where providers are added from the model badge. —")); return; }
+  try {
+    const result = await postJson("/model", { text });
+    if (result.current) addDivider(t("— Model: {model}. Write /model name or /model name:provider to change it. —", { model: modelLabel(result.current.provider, result.current.model) }));
+    else if (result.connected) {
+      // The new state redraws the conversation, so the line goes after it.
+      window.dispatchEvent(new CustomEvent("myharness:state", { detail: await (await backendFetch(api("/bootstrap"))).json() }));
+      addDivider(t("— Model: {model} —", { model: modelLabel(result.connected.provider, result.connected.model) }));
+    } else if (!result.candidates.length) addDivider(t("— No added provider lists a model named “{name}”. Add its provider from the model badge. —", { name: result.query }));
+    else {
+      const names = result.candidates.slice(0, 10).map(choice => choice.model + ":" + choice.provider).join(", ") + (result.candidates.length > 10 ? ", …" : "");
+      addDivider(t("— Several models match “{name}”: {models}. Write more of the name, or add :provider. —", { name: result.query, models: names }));
+    }
+  } catch (error) { addDivider(displayError(error)); }
 }
 
 // What the next message is sent with. The backend compares it with the previous message's setup.

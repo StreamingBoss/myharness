@@ -226,7 +226,7 @@ invoked as a method. Request bodies are covered by the Request-tab tests. HTTP 4
 explanation in `error-messages.ts`; before it, a 402 was shown as "could not be reached".
 
 Keys never enter saved requests, sessions or exports. In the browser edition a key is stored in one place only, and
-only while the user switches on "Reconnect automatically": the `auto-reconnect` settings entry (see Connect menu).
+only while the user switches on "Remember keys in this browser": the `keychain` settings entry (see Connect card).
 Otherwise a browser reload requires reconnection; Node supplies environment keys. Do not log provider error
 bodies or headers. Native cloud count/token inspection is unavailable rather than
 fabricated; generation usage is separate. The PR1 legacy Gemini/Vertex adapters
@@ -305,28 +305,36 @@ answers kept as they came) and replay is display only.
 The browser edition has one entry page. Guide & Setup, the linked second tab,
 `ManagedSession`, the vault, shared/personal modes and the scripted demo option
 were removed. `BrowserHarness.bootstrap` reports `model_connected`;
-`ui/connect-card.ts` renders the connection menu and forwards `listModels`,
-`configureModel` and `setAutoReconnect`. The model badge (`#model-chip`) is the only
+`ui/connect-card.ts` renders the connection menu and forwards `addKey`, `refreshModels`,
+`forgetKey`, `forgetAllKeys`, `setRememberKeys`, `setProviderView` and `configureModel`. The model badge (`#model-chip`) is the only
 place to connect a model: `ui/browser.ts` turns it into a button that opens the menu
 as a popover under it (Close, Escape or a click outside closes it). Nothing opens when
 the page loads; with no model connected the badge is red and pulses (`.disconnected`,
 no animation under `prefers-reduced-motion`). Settings has no model controls: the
 drawer groups Project folder, Conversation and Advanced (token budgets, MCP import,
-backend name). "Forget API key" sits in the menu.
+backend name).
 
-"Reconnect automatically" (switch in the menu, off by default) is owned by the backend:
-`BrowserHarness.setAutoReconnect(enabled)` keeps the settings entry `auto-reconnect`,
-`{ connection: { provider, model, apiKey?, url?, contextLength, maxOutputTokens? } }`,
-rewritten at each successful `configureModel`; `BrowserHarness.open` reconnects from it
-and leaves the page unconnected when the provider cannot be reached. Switching it off
-deletes the entry; `forgetApiKey` empties it. The key is stored unencrypted in IndexedDB
-at the owner's request (2026-12-12), and the menu says so. `bootstrap` reports `auto_reconnect`. New Session reuses the connected
+The keychain is owned by the backend (`BrowserHarness`, settings entry `keychain`):
+`{ remember, providers: { <provider>: { apiKey?, url?, models } }, order, hidden, last? }`.
+`addKey` checks a key by listing its models and keeps both; `configureModel` takes a key or
+address from the keychain when none is given and records `last` (without credentials).
+`order` ranks the providers (the `/model` search order), `hidden` providers are left out of
+the menu's model list. With `remember` off, entries with a key and `last` stay in Worker memory
+only (an Ollama entry, which has no key, is still stored); switching it on stores them, and
+`BrowserHarness.open` restores the keys and reconnects `last`, leaving the page unconnected when
+the provider cannot be reached. Keys are stored unencrypted in IndexedDB at the owner's request
+(2026-12-12), and the menu says so. `bootstrap` reports `remember_keys`, `providers` (keys masked
+as `sk-…a1b2`, `…` under 16 characters; never a whole key) and `hidden_providers`. The 0.1.2
+`auto-reconnect` entry is moved into the keychain once, at opening. `/model` is parsed by
+`model-command.ts` (`/model`, `/model <name>`, `/model <name>:<provider>`, the suffix read only
+when it names a provider so `qwen3:8b` stays whole) and run by `BrowserHarness.modelCommand`
+through the page route `POST /model`; the Node edition answers it in the page without a request. New Session reuses the connected
 model with the budgets; with no model connected it creates a session without contacting
 any model service. The page
 must not contact a model service before the user chooses one (a saved
-"Reconnect automatically" connection is such a choice): listing Ollama
+remembered connection is such a choice): listing Ollama
 models can raise the browser's local-network prompt. API keys stay in Worker
-memory only unless "Reconnect automatically" is on. `DemoModel` and the `demo` provider remain as a deterministic test
+memory only unless "Remember keys in this browser" is on. `DemoModel` and the `demo` provider remain as a deterministic test
 fixture and for sessions saved with them; do not offer them in the page.
 
 The loopback bridge and the Node tokenizer helper are gone (`node/bridge*.ts`,

@@ -102,29 +102,39 @@ Open **http://localhost:5001**. This server serves static files only: the full
 harness backend runs in a Worker on your browser's machine. There is one page
 and no separate setup step. Until a model is connected, the model badge in the
 header is red: click it to open the **Connect a model** menu, the one place to
-connect or change a model, with two choices:
+connect or change a model.
 
-- **Use an API key**: choose Gemini, OpenAI or Anthropic, paste your key and
-  click **List models**, pick a model, then **Connect**. The key goes from the
-  page to the provider and stays in Worker memory, so enter it again after a
-  reload. To skip that, switch on **Reconnect automatically** in the same menu:
-  the connection and its key are then kept in this browser (unencrypted, never
-  in sessions or exports) and restored when the page opens, until you switch it
-  off or click **Forget API key**.
-- **Use Ollama on this computer**: the page looks for Ollama at
-  `http://localhost:11434` and lists the installed models. A website can only
-  reach Ollama if Ollama allows its origin, so when the request is blocked the
-  card shows the start command with `OLLAMA_ORIGINS` filled in for this page.
-  The page does not contact Ollama before you choose it, because browsers may
-  ask for local-network permission.
+- **Add a provider**: choose Anthropic, OpenAI, Gemini, OpenRouter, Mistral, Groq,
+  Cerebras, a custom server or Ollama on this computer, paste the key (or the
+  address), and click **Add**. The page lists the models the key can use; no
+  model request is sent. Add as many providers as you like: each appears under
+  the saved keys, masked (`sk-…a1b2`), with buttons to move it up or down and to
+  forget it, and **Forget all keys** removes them all.
+- **Choose a model**: the list is grouped by provider. Type in the filter to
+  narrow it (`haiku`, `5.5`), and untick a provider to hide its models (the
+  choice is remembered). **Refresh** lists every provider again. **Connect**
+  uses the selected model.
+- **Remember keys in this browser** (off by default): the keys you add are kept
+  in this browser and the last model reconnects when the page opens, so you
+  can check on another day which keys this browser holds. Keys are stored
+  unencrypted in IndexedDB and never go into sessions or exports. Off, keys
+  stay in Worker memory until the page closes, and switching it off deletes
+  the stored ones.
+- **Ollama**: a website can only reach Ollama if Ollama allows its origin, so
+  when the request is blocked the menu shows the start command with
+  `OLLAMA_ORIGINS` filled in for this page. The page does not contact Ollama
+  before you choose it, because browsers may ask for local-network permission.
 
-The card is a view of backend state: `bootstrap` reports `model_connected`, and
-the card disappears once it is true. A chosen Ollama model is remembered across
-reloads. **Not now** hides the card so saved sessions can still be read. The
-same controls stay available under **Settings**, where **New Session** applies
-a changed provider or model. The backend supplies the context and response
-budgets. The scripted demo model is no longer offered; sessions saved with it
-remain readable.
+In the chat, `/model name` switches to the first added provider that lists a
+model with that name (an exact ID first, then a unique part such as `fable`),
+and `/model name:provider` asks that provider, for example
+`/model claude-fable-5-2:openrouter`. The order of the saved keys decides which
+provider comes first. `/model` alone shows the current model. Like a change in
+the menu, the next message records it.
+
+The menu is a view of backend state: `bootstrap` reports `model_connected`,
+`providers` (masked keys and model lists) and `hidden_providers`. The scripted
+demo model is no longer offered; sessions saved with it remain readable.
 
 To distribute it, run `npm run package:browser` (requires the `zip` command).
 The resulting **`dist/myharness-browser.zip`** contains a standalone static site
@@ -431,11 +441,11 @@ saved, so import the file again after reloading.
 ## Gemini, OpenAI and Claude
 
 The browser edition connects directly from its Worker to the selected provider.
-Click the model badge, enter your provider API key in the menu, select a model and connect. Connecting refreshes the
+Click the model badge, add your provider API key in the menu, select a model and connect. Connecting refreshes the
 page state without reloading. The key input clears immediately, and keys stay in
-Worker memory: sessions, IndexedDB, exports and inspection events contain no
-credentials. **Forget API key** removes the active provider credential. After a
-reload, saved cloud transcripts remain inspectable; enter the key again to chat
+Worker memory unless **Remember keys in this browser** is on: sessions, exports and
+inspection events never contain credentials. The cross next to a saved key forgets it. After a
+reload without remembered keys, saved cloud transcripts remain inspectable; add the key again to chat
 or compact. Reconnecting the same model and limits keeps the current session.
 Changing the provider, model or limits starts a new session while idle.
 
@@ -483,11 +493,11 @@ scripted provider responses.
 
 These services share one adapter, because they all speak OpenAI-style
 [Chat Completions](https://openrouter.ai/docs/api/reference/overview). Choose one in
-the connection menu ("Use an API key"), enter your key and pick a model.
+the connection menu, add your key and pick a model.
 Each list shows only models that accept tool definitions where the provider says which
 do, because the harness needs tools. Keys are handled like the other cloud keys:
-Worker memory only and never saved in sessions or exports, unless **Reconnect
-automatically** keeps the connection in this browser.
+Worker memory only and never saved in sessions or exports, unless **Remember keys
+in this browser** keeps them in this browser.
 
 | Provider | Free access | Key variable (Node) |
 |---|---|---|
@@ -505,7 +515,7 @@ such as `vendor/model`.
 
 ### Your own provider
 
-Choose **Custom (OpenAI-compatible)** in the connection menu to try any server
+Choose **Custom server** in the connection menu to try any server
 that speaks OpenAI-style Chat Completions: LM Studio (`http://localhost:1234/v1`), llama.cpp's
 server (`http://localhost:8080/v1`), vLLM, Ollama's `/v1` address
 (`http://localhost:11434/v1`), a company gateway, or another hosted service. Enter the
@@ -520,7 +530,7 @@ its `/models` list. The harness uses only `/models` and `/chat/completions`.
 - The model must support tool calls, or the harness cannot act. The list does not say which
   models do, so a model without tool support answers with plain text.
 - The address and key stay in memory only, like the other keys: enter them again after a
-  reload, unless **Reconnect automatically** is on. In Node, set `MYHARNESS_PROVIDER=custom`, `MYHARNESS_CUSTOM_URL`, optionally
+  reload, unless **Remember keys in this browser** is on. In Node, set `MYHARNESS_PROVIDER=custom`, `MYHARNESS_CUSTOM_URL`, optionally
   `CUSTOM_API_KEY`, and `MYHARNESS_MODEL`.
 
 Services that send no CORS headers cannot be called from a web page, so they are not

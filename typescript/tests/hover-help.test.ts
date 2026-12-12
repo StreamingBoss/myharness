@@ -68,8 +68,9 @@ test('Node and standalone browser settings explain their effects on hover', asyn
   await standalone.waitForFunction(() => document.querySelectorAll('.tool-checkbox').length > 0);
   await checkHelp(standalone);
   await openConnect(standalone); assert.match(await standalone.locator('#model-chip').getAttribute('title') || '', /Click to connect a model or change it/);
-  assert.match(await standalone.locator('#connect-choose-key').getAttribute('title') || '', /billed to your account/);
-  await standalone.locator('#connect-choose-key').click(); assert.match(await standalone.locator('#connect-api-key').getAttribute('title') || '', /Never saved in sessions or exports/);
+  assert.match(await standalone.locator('#connect-add-key').getAttribute('title') || '', /No model request is sent/);
+  assert.match(await standalone.locator('#connect-api-key').getAttribute('title') || '', /Never saved in sessions or exports/);
+  assert.match(await standalone.locator('label:has(#connect-remember)').getAttribute('title') || '', /stored unencrypted in this browser/);
   await openAdvanced(standalone); assert.match(await standalone.locator('#browser-context-limit').getAttribute('title') || '', /75%.*90%.*next message/);
   assert.match(await standalone.locator('#browser-output-limit').getAttribute('title') || '', /reasoning.*working-context/);
 });

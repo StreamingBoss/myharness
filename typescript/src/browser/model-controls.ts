@@ -18,7 +18,6 @@ export class ModelControls {
   async emptySession(): Promise<void> { this.view.status('Creating session…'); await this.run('newSession', {}); }
   /** The connected model with new budgets, in the same session: the next message records the change. */
   async apply(): Promise<void> { await this.run('configureModel', this.view.settings() as Record<string, unknown>); }
-  async forget(): Promise<void> { await this.run('forgetApiKey', {}); }
   private async run(action: string, payload: Record<string, unknown>): Promise<void> {
     try {
       await this.client.call(action, payload);
