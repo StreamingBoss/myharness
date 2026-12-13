@@ -788,7 +788,7 @@ const EXPLORE_NOTES = {
   tools: t("The checked tools, exactly as the harness sends them: a separate 'tools' field of the request, next to 'messages'. The model's template then turns them into text inside the system part; see 'final prompt'."),
   skills: t("Green = text present in the harness context: names/descriptions in the system message, instruction lines in retained messages or the active turn. Updates as skills load via use_skill, /name or read_file; clears when that text leaves memory. Ollama may truncate overflowing requests without reporting which text remains. Skills are skills/<name>/SKILL.md files, in myharness or in the project folder."),
   template: t("Comes with the model, from Ollama (/api/show). The template is the program that turns the system message, the tools and the conversation into the single text the model reads. The parameters are the model's default settings. The KV cache estimate shows how much memory the harness's working context reserves for this model."),
-  final: t("The exact text the model reads for the next request: the system message, project instructions, tools and conversation, put together by the model's own template. Ollama builds it on request, without generating an answer; other model services do not show theirs. Highlighted: special tokens and structural tags."),
+  final: t("The exact text the model reads for the next request: the system message, project instructions, tools and conversation, put together by the model's own template. Ollama builds it when asked, without generating an answer; other model services do not show theirs. Highlighted: special tokens and structural tags."),
 };
 
 function currentTools() {
