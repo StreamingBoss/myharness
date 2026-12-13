@@ -36,19 +36,16 @@ export async function mountBrowser(): Promise<void> {
   const client = new WorkerClient(new Worker(url, { type: 'module' }) as unknown as WorkerPort);
   window_.harness = client; window_.MYHARNESS_FETCH = browserFetch(client);
   window_.MYHARNESS_EXPORT_SESSION = async id => { const session = await client.call('getSession', { id }) as { name: string }; download(session.name + '.json', session); };
-  // Settings drawer, browser edition: folder sources in the project group and an Advanced group. The model is connected from its badge only.
+  // Settings drawer, Web edition: folder sources in the project group. The model is connected from its badge only; the edition is shown next to the version.
   const modelSection = document.getElementById('settings-model')!;
   modelSection.innerHTML = '<span id="browser-runtime-status" role="status"></span>';
   translate(modelSection);
   const sources = document.createElement('div'); sources.id = 'browser-folder-sources';
   sources.innerHTML = '<p id="browser-workspace-label" class="note"></p><div class="settings-actions"><button id="browser-local-folder" type="button" title="Open a folder on your computer with direct read/write access. Approved edits are saved to the original files.">Open local folder…</button><button id="browser-folder-copy-picker" title="Copy the selected folder into browser storage. Only UTF-8 text files are imported; edits affect the copy and leave the original files unchanged." type="button">Import folder copy</button></div><input id="browser-folder-copy" type="file" aria-label="Import folder copy" webkitdirectory multiple hidden><span id="browser-folder-status" role="status"></span>';
   document.getElementById('project-error')!.after(sources); translate(sources);
-  const advanced = document.createElement('details'); advanced.id = 'settings-advanced';
-  advanced.innerHTML = '<summary>Advanced</summary><p class="note">Harness backend: browser Worker</p>';
-  document.getElementById('settings-drawer')!.append(advanced); translate(advanced);
   // MCP import sits in the MCP tab, next to the configuration editor it replaces.
   const mcpImport = document.createElement('div'); mcpImport.id = 'browser-mcp-import';
-  mcpImport.innerHTML = '<button id="browser-mcp-config-picker" type="button" title="Load an MCP configuration JSON file ({&quot;mcpServers&quot;: {...}}). The backend connects to its HTTP servers; stdio servers need the Node runtime. Servers must allow this page origin (CORS). Header values such as tokens stay in Worker memory and are not saved: import the file again after a reload.">Import MCP config</button><input id="browser-mcp-config" type="file" aria-label="Import MCP config" accept="application/json,.json" hidden> <span id="browser-mcp-status" role="status"></span>';
+  mcpImport.innerHTML = '<button id="browser-mcp-config-picker" type="button" title="Load an MCP configuration JSON file ({&quot;mcpServers&quot;: {...}}). The backend connects to its HTTP servers; stdio servers need the Local edition. Servers must allow this page origin (CORS). Header values such as tokens stay in Worker memory and are not saved: import the file again after a reload.">Import MCP config</button><input id="browser-mcp-config" type="file" aria-label="Import MCP config" accept="application/json,.json" hidden> <span id="browser-mcp-status" role="status"></span>';
   document.getElementById('mcp-config-save')!.after(mcpImport); translate(mcpImport);
   const status = document.getElementById('browser-runtime-status')!, folderStatus = document.getElementById('browser-folder-status')!, mcpStatus = document.getElementById('browser-mcp-status')!;
   const failure = (target: HTMLElement) => (error: unknown) => { target.textContent = failureText(error, error instanceof Error ? error.message : String(error), text); };

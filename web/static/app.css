@@ -406,9 +406,6 @@ button:disabled { opacity: 0.5; cursor: default; }
 #browser-mcp-import { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 #browser-runtime-status:empty, #browser-folder-status:empty, #browser-mcp-status:empty { display: none; }
 #browser-mode-label { color: var(--fg); font-weight: 600; }
-#settings-advanced { border-top: 1px solid var(--border); padding-top: 10px; font-size: 13px; }
-#settings-advanced > summary { cursor: pointer; font: 12px/1.2 ui-monospace, "SF Mono", Consolas, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-muted); }
-#settings-advanced > :not(summary) { margin-top: 12px; }
 #browser-token-budgets { display: grid; gap: 6px; }
 #browser-token-budgets[hidden], #browser-token-budgets [hidden] { display: none; }
 #browser-token-budgets p { margin: 0; color: var(--fg-muted); }
@@ -672,4 +669,6 @@ button.chip { cursor: pointer; font: inherit; font-size: 13px; }
 #confirm-setup { align-items: flex-end; }
 #confirm-setup ul { margin: 6px 0 0; padding-left: 20px; }
 #confirm-setup li + li { margin-top: 4px; }
-#harness-version { font-weight: 400; font-size: 12px; color: var(--fg-faint); margin-left: 4px; }
+#harness-version, #harness-edition { font-weight: 400; font-size: 12px; color: var(--fg-faint); margin-left: 4px; }
+#harness-edition::before { content: "· "; }
+#harness-edition { cursor: help; }

@@ -478,7 +478,7 @@ async function sendMessage() {
 // "/model name" or "/model name:provider" changes the model from the chat, like the connection menu. It is not sent to the model;
 // the backend chooses among the providers added in the menu, and the next message records the change.
 async function modelCommand(text) {
-  if (!window.MYHARNESS_FETCH) { addDivider(t("— /model works in the browser edition, where providers are added from the model badge. —")); return; }
+  if (!window.MYHARNESS_FETCH) { addDivider(t("— /model works in the Web edition, where providers are added from the model badge. —")); return; }
   try {
     const result = await postJson("/model", { text });
     if (result.current) addDivider(t("— Model: {model}. Write /model name or /model name:provider to change it. —", { model: modelLabel(result.current.provider, result.current.model) }));
@@ -1536,6 +1536,12 @@ function initialize(data) {
   contextMaximum = data.context_maximum || null;
   buildContextSlider();
   document.getElementById("harness-version").textContent = data.version ? "v" + data.version : "";
+  // The edition says where the harness runs: in this tab (Web edition) or as a program on this computer (Local edition).
+  const edition = document.getElementById("harness-edition"), web = data.runtime === "browser";
+  edition.textContent = web ? t("Web edition") : t("Local edition");
+  edition.title = web
+    ? t("The harness runs in this browser tab. Nothing is installed; files stay in browser storage or a folder you open, and commands cannot run.")
+    : t("The harness runs on this computer. It uses your files, can run commands, and reads API keys from the environment.");
   session = data.session || {};
   orchestrationPanel.initialize(data);
   sessionEvents = session.events || [];

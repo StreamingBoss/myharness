@@ -52,6 +52,8 @@ test('Node and standalone browser settings explain their effects on hover', asyn
   await page.goto(`http://127.0.0.1:${address.port}/?goals=1`);
   await page.waitForFunction(() => document.querySelectorAll('.tool-checkbox').length > 0);
   await checkHelp(page);
+  // The Node server is the Local edition; its hover says what that means.
+  assert.equal(await page.locator('#harness-edition').innerText(), 'Local edition'); assert.match(await page.locator('#harness-edition').getAttribute('title') || '', /runs on this computer/);
 
   const child = spawn(process.execPath, ['scripts/serve-browser.mjs'], { env: { ...process.env, MYHARNESS_PORT: '0' }, stdio: ['ignore', 'pipe', 'pipe'] }); t.after(() => child.kill('SIGTERM'));
   const base = await new Promise<string>((resolve, reject) => {

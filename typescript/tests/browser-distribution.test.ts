@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { chromium, type Page } from 'playwright';
-import { closePanels, openAdvanced, openSessions, openSettings, openTools, openConnect } from './ui-panels.js';
+import { closePanels, openSessions, openSettings, openTools, openConnect } from './ui-panels.js';
 import { DemoModel } from '../src/browser/demo.js';
 import type { ModelRequest } from '../src/core.js';
 import { FixtureServer } from './mcp-fixture.js';
@@ -274,11 +274,11 @@ test('static browser distribution runs the backend in a Worker, saves sessions/f
   assert.match(await page.locator('#browser-workspace-label').innerText(), /virtual workspace/);
   assert.equal(await page.locator('#browser-examples').count(), 0);
   assert.equal(await page.getByText('How this version works', { exact: true }).count(), 0);
-  // Advanced holds the backend name; MCP import is in the MCP tab. No budget is set there: the working context is the slider
-  // in the context line, and there is no output budget (no limit is sent unless the provider requires one).
-  await openAdvanced(page); assert.equal(await page.locator('#settings-drawer #browser-mcp-config-picker').count(), 0);
-  assert.match(await page.locator('#settings-advanced').innerText(), /Harness backend: browser Worker/);
-  assert.equal(await page.locator('#settings-advanced input').count(), 0);
+  // Settings has no Advanced section: the edition is shown next to the version, MCP import is in the MCP tab, the working
+  // context is the slider in the context line, and there is no output budget (no limit is sent unless the provider requires one).
+  await openSettings(page); assert.equal(await page.locator('#settings-drawer #browser-mcp-config-picker').count(), 0);
+  assert.equal(await page.locator('#settings-advanced').count(), 0);
+  assert.equal(await page.locator('#harness-edition').innerText(), 'Web edition'); assert.match(await page.locator('#harness-edition').getAttribute('title') || '', /runs in this browser tab/);
   // Without a published maximum the slider ends at 1M; the 8,192-token default sits on its 8k stop.
   assert.equal(await page.locator('#context-limit').isVisible(), true); assert.equal(await page.locator('#context-limit').getAttribute('aria-valuetext'), '8k');
   assert.deepEqual(await page.locator('#context-ticks span').allInnerTexts(), ['2k', '4k', '8k', '16k', '32k', '64k', '128k', '256k', '512k', '1M']);
