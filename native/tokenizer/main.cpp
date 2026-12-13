@@ -163,7 +163,7 @@ static ModelFile find_model(const Settings & settings, const std::string & model
     if (std::string(magic, 4) != "GGUF") throw Unavailable("The model file is missing, unreadable or not a GGUF file on the computer running the tokenizer helper. For Docker, WSL or remote Ollama, set MYHARNESS_TOKENIZER_MODELS to an accessible matching file.");
     found.path = real.string();
     // A changed file is a different vocabulary: size and modification time are part of its identity.
-    found.key = found.path + "|" + std::to_string(fs::file_size(real, error)) + "|" + std::to_string(fs::last_write_time(real, error).time_since_epoch().count());
+    found.key = found.path + "|" + std::to_string(fs::file_size(real, error)) + "|" + std::to_string(static_cast<long long>(fs::last_write_time(real, error).time_since_epoch().count()));
     return found;
 }
 
