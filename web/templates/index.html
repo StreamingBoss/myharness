@@ -113,16 +113,16 @@
       </div>
       <div class="buttons">
         <button id="reset" title="Empty the harness memory: the model forgets the conversation, but the chat stays visible.">Reset memory</button>
-        <button id="clear" class="danger" title="Start over: empty the memory and all three panels.">Clear conversation</button>
+        <button id="clear" title="Start a new, empty session with the same model, system prompt, agent and switches. This conversation stays saved in the Sessions list. To empty this session instead, send /clear.">New conversation</button>
         <span class="spacer"></span>
         <button id="compact" title="Ask the model to summarize older messages (under 300 words), retaining at least the last 4 messages and complete tool-call batches. Costs a model request; the request and summary appear in Internals. Memory changes only if the summary succeeds and saves space.">Compact</button>
         <button id="send" class="primary" title="Send your message and run one backend turn, including any requested tool calls and approval waits. While the model is still answering, Send queues the message: it is sent when the current turn ends. Stop holds queued messages back in the message box.">Send</button>
         <button id="stop" hidden title="Cancel the current turn and pending approvals. Abort model requests and commands; preserve partial output and settle unfinished tool calls.">Stop</button>
       </div>
     </div>
-    <div id="confirm-clear" class="confirm" role="alertdialog" aria-label="Clear conversation" hidden>
-      <span data-i18n-html><strong>Clear this conversation?</strong> Its messages are removed from memory and from the screen. This cannot be undone.</span>
-      <span class="buttons"><button id="clear-cancel" type="button" title="Keep the conversation and close this question.">Cancel</button><button id="clear-yes" class="danger" type="button" title="Empty the memory and all panels.">Clear</button></span>
+    <div id="confirm-clear" class="confirm" role="alertdialog" aria-label="New conversation" hidden>
+      <span data-i18n-html><strong>Start a new conversation?</strong> A new, empty session starts with the same model, system prompt, agent and switches. This conversation stays saved in the Sessions list.</span>
+      <span class="buttons"><button id="clear-cancel" type="button" title="Stay in this conversation and close this question.">Cancel</button><button id="clear-yes" class="primary" type="button" title="Open a new, empty session. This conversation stays saved.">Start new</button></span>
     </div>
     <div id="confirm-setup" class="confirm" role="alertdialog" aria-labelledby="setup-title" hidden>
       <div><strong id="setup-title">The setup changed since your last message:</strong><ul id="setup-changes"></ul></div>

@@ -50,7 +50,7 @@ export class WorkerHost {
         case 'importSession': value = { session: sessionSummary(await backend.importSession(payload)), sessions: (await backend.listSessions()).map(sessionSummary) }; break;
         case 'replayPlan': value = await backend.replayPlan(replayRequest(payload).source); break;
         case 'continueSession': { const { source, step } = replayRequest(payload); value = await backend.continueSession(source, step); break; }
-        case 'reset': await backend.reset(); value = { memory: backend.memoryText() }; break;
+        case 'reset': await backend.reset(payload.clear === true); value = { memory: backend.memoryText() }; break;
         case 'stop': backend.stop(); value = { ok: true }; break;
         case 'approve':
           if (typeof payload.approved !== 'boolean') throw new BackendError('approved must be a JSON boolean');
