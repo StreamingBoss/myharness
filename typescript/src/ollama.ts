@@ -31,14 +31,13 @@ export class OllamaAdapter {
   async inspectTokens(payload: ModelRequest, signal?: AbortSignal, progress?: InspectionProgress): Promise<TokenInspection> {
     const result = unavailable(payload.model, this.provider, 'Ollama does not expose input token IDs through its normal chat API.');
     progress?.('rendering');
-    let data: Record<string, unknown>;
-    try { data = await this.request('chat', { ...payload, stream: false, _debug_render_only: true, options: { ...payload.options, num_predict: 1 } }, signal); }
+    let prompt: unknown;
+    try { prompt = await this.rendered(payload, signal); }
     catch (error) {
       const reason = error instanceof Error && /^Ollama request failed with HTTP \d+$/.test(error.message) ? error.message : 'Ollama could not prepare the saved message for token inspection. The connection may have failed, timed out, or been cancelled. [Time limit: 3 minutes]';
       result.explanation = `Ollama prompt rendering failed: ${reason} Check the Ollama server and its support for _debug_render_only. No tokenizer request was sent.`;
       return result;
     }
-    const prompt = (data._debug_info as { rendered_template?: unknown } | undefined)?.rendered_template;
     if (typeof prompt !== 'string') {
       result.explanation = 'This Ollama version did not return a rendered prompt. Token inspection needs support for _debug_render_only.';
       return result;
@@ -66,6 +65,24 @@ export class OllamaAdapter {
       explanation: 'Each coloured piece is a token returned by the configured tokenizer for the Ollama-rendered prompt. Click a piece for its ID and raw bytes.',
       limitations: ['Tokenization was performed separately, not captured during inference.', 'The configured model identity is supplied by the operator; matching model aliases do not prove matching vocabularies.', 'Automatic BOS/EOS insertion is disabled. Special markers in the prompt are parsed. Runner-specific additions or later truncation may differ.', 'Rendering now may differ from the original request if the Ollama model or server changed.'],
       count: group.tokens.length, groups: [group] };
+  }
+
+  /**
+   * Asks Ollama to build the prompt text with the model's own template and stop there (`_debug_render_only`).
+   * A server too old to know the flag generates instead, so generation is limited to one token; it then returns no text.
+   */
+  private async rendered(payload: ModelRequest, signal?: AbortSignal): Promise<unknown> {
+    const data = await this.request('chat', { ...payload, stream: false, _debug_render_only: true, options: { ...payload.options, num_predict: 1 } }, signal);
+    return (data._debug_info as { rendered_template?: unknown } | undefined)?.rendered_template;
+  }
+  async renderPrompt(payload: ModelRequest, signal?: AbortSignal): Promise<string> {
+    let prompt: unknown;
+    try { prompt = await this.rendered(payload, signal); }
+    catch (error) {
+      throw new Error(`Ollama final prompt rendering failed: ${error instanceof DiagnosticError ? error.failure.reason : (error as Error).message}`);
+    }
+    if (typeof prompt !== 'string') throw new Error('Ollama did not return a final prompt. This Ollama version may not support _debug_render_only.');
+    return prompt;
   }
 
   private fetch(input: string, init: Parameters<FetchLike>[1]): Promise<FetchResponse> {

@@ -459,7 +459,7 @@ Pause and explain: Can another learner reproduce your experiment from your notes
 
 ### Next discoveries
 
-After these experiments, explore Ollama templates and the illustrative Qwen prompt reconstruction in Explore, compare provider-native payloads, or use the headless runner to observe the same harness without the interface. Read the architecture documentation before extending the backend.
+After these experiments, explore Ollama templates and the final prompt Ollama builds from them in Explore, compare provider-native payloads, or use the headless runner to observe the same harness without the interface. Read the architecture documentation before extending the backend.
 
 This guide describes documented learning features. Multiple independent subagents, media input, hosted provider tools, and advanced reasoning controls are not presented as available exercises.
 
