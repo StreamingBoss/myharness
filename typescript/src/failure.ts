@@ -28,6 +28,17 @@ export async function serviceError(provider: string, response: { status: number;
   if (response.status !== 400 && response.status !== 422) return new ServiceError(`${provider} request failed (HTTP ${response.status}). ${reason}`, answer);
   return new ServiceError(`${provider} refused the request (HTTP ${response.status}).${text ? ` The service says: ${text}` : ''}`, answer);
 }
+/**
+ * The error for an error event inside a model service's stream (its HTTP answer was 200). The service's explanation is kept
+ * as `says` and shown to the user, the event as the body for a post-mortem; any copy of the API key in them is removed.
+ */
+export function streamError(provider: string, event: Record<string, unknown>, apiKey = ''): ServiceError {
+  const hide = (value: string) => apiKey.length >= 8 ? value.split(apiKey).join('[API key]') : value;
+  const field = (value: unknown, key: string) => value !== null && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined;
+  const said = [field(event.error, 'message'), event.error, event.message, field(field(event.response, 'error'), 'message'), field(field(event.interaction, 'error'), 'message')].find(value => typeof value === 'string' && value.trim());
+  const says = typeof said === 'string' ? hide(said).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 400) : '';
+  return new ServiceError(`${provider} generation failed; no tools were executed.`, { status: 200, body: hide(JSON.stringify(event)).slice(0, 4000), ...(says ? { says } : {}) });
+}
 export class DiagnosticError extends Error {
   constructor(readonly failure: FailureDetails) { super(failure.reason); }
 }

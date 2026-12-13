@@ -1,4 +1,4 @@
-import { DiagnosticError, failureDetails, serviceError } from './failure.js';
+import { DiagnosticError, failureDetails, serviceError, streamError } from './failure.js';
 import type { ModelOption } from './model.js';
 import type { ChatMessage, ModelRequest, ToolCall } from './core.js';
 import type { FetchLike, FetchResponse } from './ollama.js';
@@ -140,7 +140,7 @@ export class CloudAdapter implements ModelAdapter {
     let raw: Data = {}, ended = false;
     for await (const event of readSSE(response)) {
       const type = text(event.event_type), index = Number(event.index ?? event.output_index ?? 0), delta = object(event.delta);
-      if (type === 'error' || type === 'interaction.failed' || type === 'response.failed') throw new Error(`${this.provider} generation failed; no tools were executed.`);
+      if (type === 'error' || type === 'interaction.failed' || type === 'response.failed') throw streamError(this.provider, event, this.apiKey);
       if (this.provider === 'openai') {
         if (type === 'response.output_item.added' || type === 'response.output_item.done') items.set(index, object(event.item));
         if (type === 'response.function_call_arguments.delta') args.set(index, (args.get(index) ?? '') + text(event.delta));
