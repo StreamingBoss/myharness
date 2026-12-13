@@ -92,6 +92,10 @@ gitignored), the `own-library` settings entry in the browser. The catalogs list 
 the harness's and the project folder's. A runtime without `saveOwn` reports `own_library: false` and the page offers no
 "Add your own…" entry. Sessions keep the text they were sent with, so deleting an entry never changes a conversation.
 
+Streamed model answers have a limit on silence, not on length (`silence.ts`, 3 minutes without a byte; Ollama,
+Anthropic, OpenAI, Gemini and the OpenAI-compatible services), so a long-thinking model is not cut off. Requests that do
+not stream (model lists and details, compaction summaries, the Vertex adapter) keep 3 minutes for the whole request.
+
 Post-mortem of a failed request: the session already holds the `setup_changed` event, the
 `request` event with the exact body posted (`wire_request` for cloud services, `parts` for
 Ollama) and the `stopped` event. A model service's HTTP error is a `ServiceError`

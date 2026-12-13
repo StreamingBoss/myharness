@@ -1,3 +1,4 @@
+import { SILENCE_LIMIT_MS, silenceLimit, type SilenceLimit } from './silence.js';
 import { DiagnosticError, failureDetails, serviceError, streamError } from './failure.js';
 import type { ChatMessage, ModelRequest, ToolCall } from './core.js';
 import type { FetchLike, FetchResponse } from './ollama.js';
@@ -137,14 +138,16 @@ export class ChatCompletionsAdapter implements ModelAdapter {
   async inspectTokens(input: ModelRequest): Promise<TokenInspection> {
     return unavailable(input.model, this.provider, `${this.preset.name} does not expose individual input token IDs. Generation usage is shown separately.`);
   }
-  private async send(url: string, method: 'GET' | 'POST', body?: Data, signal?: AbortSignal, timeoutMs = 180_000): Promise<FetchResponse> {
+  private async send(url: string, method: 'GET' | 'POST', body?: Data, signal?: AbortSignal, timeoutMs = SILENCE_LIMIT_MS, silence?: SilenceLimit): Promise<FetchResponse> {
     if (!this.ready()) throw new Error(this.provider === 'custom' ? 'Enter the address of your server before continuing.' : `Enter an API key for ${this.provider} before continuing.`);
     const headers = { 'content-type': 'application/json', ...(this.apiKey.trim() ? { authorization: `Bearer ${this.apiKey}` } : {}), ...this.preset.headers };
     // Detached first: a browser's native fetch refuses to be called as a method of this adapter.
     const fetch_ = this.fetch_;
     let response: FetchResponse;
-    try { response = await fetch_(url, { method, headers, redirect: 'error', ...(body ? { body: JSON.stringify(body) } : {}), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) }); }
-    catch { if (signal?.aborted) throw new Error('stopped by the user'); throw new DiagnosticError(failureDetails(`Could not connect to ${this.provider}. Check browser access and your network connection.`, 'model', this.provider, 'Check the model service and network connection, then retry.', timeoutMs)); }
+    // A streamed answer has a limit on silence; any other request has one on its whole duration.
+    const limit = silence?.signal ?? (signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs));
+    try { const pending = fetch_(url, { method, headers, redirect: 'error', ...(body ? { body: JSON.stringify(body) } : {}), signal: limit }); response = await (silence ? silence.heard(pending) : pending); }
+    catch (error) { if (signal?.aborted) throw new Error('stopped by the user'); if (error instanceof DiagnosticError) throw error; throw new DiagnosticError(failureDetails(`Could not connect to ${this.provider}. Check browser access and your network connection.`, 'model', this.provider, 'Check the model service and network connection, then retry.', timeoutMs)); }
     if (!response.ok) {
       const reason = response.status === 401 || response.status === 403 ? 'Check your API key and account access.'
         : response.status === 402 ? (this.provider === 'openrouter' ? 'Your OpenRouter credits are used up. Add credits or choose a free model (its ID ends in :free).' : 'Your account has no credits left. Check billing with the provider.')
@@ -158,10 +161,11 @@ export class ChatCompletionsAdapter implements ModelAdapter {
     return this.normalize(object(await response.json()));
   }
   async *stream(input: ModelRequest, signal?: AbortSignal): AsyncGenerator<ModelEvent> {
-    const response = await this.send(`${this.base}/chat/completions`, 'POST', this.prepare({ ...input, stream: true }), signal);
+    const silence = silenceLimit(this.provider, signal);
+    const response = await this.send(`${this.base}/chat/completions`, 'POST', this.prepare({ ...input, stream: true }), signal, SILENCE_LIMIT_MS, silence);
     const calls = new Map<number, { id: string; name: string; arguments: string }>(), details: Data[] = [];
     let content = '', reasoning = '', finish = '', usage: unknown;
-    for await (const event of readSSE(response)) {
+    for await (const event of readSSE(response, silence)) {
       if (event.error) throw streamError(this.provider, event, this.apiKey);
       const choice = list(event.choices)[0] ?? {}, delta = object(choice.delta), parts = contentParts(delta.content);
       const part = parts.content, thought = text(delta.reasoning) + parts.thinking;

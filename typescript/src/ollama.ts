@@ -1,3 +1,4 @@
+import { SILENCE_LIMIT_MS, silenceLimit } from './silence.js';
 import { timeoutDuration } from './error-messages.js';
 import { DiagnosticError, failureDetails } from './failure.js';
 import type { ModelOption } from "./model.js";
@@ -94,21 +95,22 @@ export class OllamaAdapter {
   private fetchResponse(url: string, init: Parameters<FetchLike>[1], timeoutMs: number): Promise<FetchResponse> {
     return this.fetch(url, init).catch(error => {
       const reason = error instanceof Error && /^Ollama request failed with HTTP \d+$/.test(error.message) ? error.message : 'Could not connect to Ollama. Check its address, browser access and network connection.';
+      if (error instanceof DiagnosticError) throw error;
       throw new DiagnosticError(failureDetails(reason, 'model', 'Ollama', 'Check that Ollama is running and the selected model is installed, then retry.', timeoutMs));
     });
   }
   async *streamChat(payload: ModelRequest, signal?: AbortSignal): AsyncGenerator<string> {
-    const response = await this.fetchResponse(`${this.baseUrl}/api/chat`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(wireBody(payload)),
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(180_000)]) : AbortSignal.timeout(180_000),
-    }, 180_000);
+    const silence = silenceLimit('Ollama', signal);
+    const response = await silence.heard(this.fetchResponse(`${this.baseUrl}/api/chat`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(wireBody(payload)), signal: silence.signal,
+    }, SILENCE_LIMIT_MS));
     if (!response.ok) throw new Error(`Ollama request failed with HTTP ${response.status}`);
     if (!response.body) throw new Error("Ollama returned no response body");
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffered = "";
     try { while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await silence.heard(reader.read());
       buffered += decoder.decode(value, { stream: !done });
       let newline = buffered.indexOf("\n");
       while (newline >= 0) {
