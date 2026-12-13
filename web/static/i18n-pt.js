@@ -212,7 +212,7 @@ MyHarnessI18n.add({
   "Harness tools for reading MCP resources. Reads are not approved; the content enters the conversation.": "Ferramentas do harness para ler recursos MCP. As leituras não passam por aprovação; o conteúdo entra na conversa.",
   "Harness working-context budget in tokens. Old tool output is trimmed at 75%; compaction is attempted at 90%. This is separate from the model limit and applies from your next message.": "Orçamento do contexto de trabalho do harness, em tokens. As saídas antigas de ferramentas são cortadas em 75%; a compactação é tentada em 90%. É separado do limite do modelo e vale a partir da sua próxima mensagem.",
   "Hide the inspector. Running work continues.": "Esconde o inspetor. O trabalho em andamento continua.",
-  "Hide thinking in the chat, including earlier thinking. Kept for compatibility; use the Show thinking switch.": "Esconde o raciocínio no chat, inclusive o anterior. Mantido por compatibilidade; use a chave Mostrar raciocínio.",
+  "Hide thinking in the chat, including earlier thinking. Kept for compatibility; use the Show thinking switch.": "Esconde o raciocínio no chat, inclusive o anterior. Mantido por compatibilidade; use a opção Mostrar raciocínio.",
   "Host permissions and limits": "Permissões e limites do host",
   "How to add": "Como adicionar",
   "ID": "ID",
