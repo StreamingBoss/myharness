@@ -31,7 +31,7 @@ Other choices worth keeping:
   pt Edição web / Edição local; de Web-Edition / Lokale Edition; it Edizione web / Edizione locale; tr Web sürümü / Yerel sürüm;
   zh 网页版 / 本地版; ja Web 版 / ローカル版; ko 웹 에디션 / 로컬 에디션; ru Веб-версия / Локальная версия; hi वेब एडिशन / लोकल एडिशन.
   Mid-sentence they follow the language's usual case (fr l’édition Web, es la edición local, ru в веб-версии); de keeps "Lokale Edition" capitalised as a name.
-- **Switch** (a setting turned on or off): pt opção ("use a opção Mostrar raciocínio"), texts otherwise say ligado / desligado; tr ayar in new texts, since "anahtar" mostly means an API key in this catalog.
+- **Switch** (a setting turned on or off): pt opção ("use a opção Mostrar raciocínio"), texts otherwise say ligado / desligado; tr ayar ("Düşünmeyi göster ayarını kullan"), since "anahtar" means an API key in this catalog.
 - **API key.** fr clé d’API; es clave de API; pt chave de API; de API-Key; ru API-ключ; others keep "API key" or its usual local form.
 - **Master / child agent** (orchestration): the master is the main agent (fr agent principal, es agente principal, ru главный агент…);
   children are subagents, not "children".

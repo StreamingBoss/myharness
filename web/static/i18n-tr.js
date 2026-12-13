@@ -209,7 +209,7 @@ MyHarnessI18n.add({
   "Harness tools for reading MCP resources. Reads are not approved; the content enters the conversation.": "MCP kaynaklarını okumak için harness araçları. Okumalar onaya tabi değildir; içerik sohbete girer.",
   "Harness working-context budget in tokens. Old tool output is trimmed at 75%; compaction is attempted at 90%. This is separate from the model limit and applies from your next message.": "Harness’in token cinsinden çalışma bağlamı bütçesi. Eski araç çıktıları %75’te kırpılır; %90’da sıkıştırma denenir. Bu, model sınırından ayrıdır ve bir sonraki mesajından itibaren uygulanır.",
   "Hide the inspector. Running work continues.": "İnceleme panelini gizle. Çalışan işler devam eder.",
-  "Hide thinking in the chat, including earlier thinking. Kept for compatibility; use the Show thinking switch.": "Önceki düşünme metinleri dahil, sohbette düşünmeyi gizle. Uyumluluk için tutuluyor; Düşünmeyi göster anahtarını kullan.",
+  "Hide thinking in the chat, including earlier thinking. Kept for compatibility; use the Show thinking switch.": "Önceki düşünme metinleri dahil, sohbette düşünmeyi gizle. Uyumluluk için tutuluyor; Düşünmeyi göster ayarını kullan.",
   "Host permissions and limits": "Host izinleri ve sınırlar",
   "How to add": "Nasıl eklenir",
   "ID": "ID",
