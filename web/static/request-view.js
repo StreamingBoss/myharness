@@ -40,8 +40,8 @@
 
   // Section names come from the backend; only their display is translated.
   const SECTION_HELP = {
-    'base prompt': t('the System prompt chosen in Settings, sent as is'),
-    'agent': t('the persona of the agent chosen in Settings'),
+    'base prompt': t('the system prompt chosen in the top bar, sent as is'),
+    'agent': t('the persona of the agent chosen in the top bar'),
     'project instructions': t('the AGENTS.md of the project folder, kept for the session'),
     'MCP server notes': t('usage notes published by the connected MCP servers'),
     'skill list': t('the name and description of every skill; a skill’s full text is sent only after the model loads it'),

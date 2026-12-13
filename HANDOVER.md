@@ -310,8 +310,8 @@ were removed. `BrowserHarness.bootstrap` reports `model_connected`;
 place to connect a model: `ui/browser.ts` turns it into a button that opens the menu
 as a popover under it (Close, Escape or a click outside closes it). Nothing opens when
 the page loads; with no model connected the badge is red and pulses (`.disconnected`,
-no animation under `prefers-reduced-motion`). Settings has no model controls: the
-drawer groups Project folder, Conversation and Advanced (MCP import, backend name). The working
+no animation under `prefers-reduced-motion`). The Workspace drawer (button `#open-settings`) has no model controls: it holds only the
+Project folder group; system prompt and agent are chips in the top bar, MCP import is in the MCP tab. The working
 context is the slider in the context line under the header (`POST /context`, `setContextLength`).
 
 The keychain is owned by the backend (`BrowserHarness`, settings entry `keychain`):
