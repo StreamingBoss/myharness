@@ -36,7 +36,7 @@ export async function loadHarness(env: NodeJS.ProcessEnv = process.env): Promise
     ...(env.MYHARNESS_ORCHESTRATION_LIMITS === undefined ? {} : { orchestrationLimits: JSON.parse(env.MYHARNESS_ORCHESTRATION_LIMITS) }),
     settingsLocked: env.MYHARNESS_ALLOW_SUBAGENTS !== undefined, childTools: savedSettings.childTools ?? [], childRoutes: savedSettings.childRoutes ?? [],
     ...(provider !== 'ollama' ? { provider } : {}), ...(maxOutput === undefined ? {} : { maxOutputTokens: maxOutput }),
-    projectRoot: root, settingsFile, mcpConfigFile: path.resolve(env.MYHARNESS_MCP ?? path.join(root, 'mcp.json')), sessions: new SessionStore(env.MYHARNESS_SESSIONS ?? path.join(root, 'sessions')) });
+    projectRoot: root, settingsFile, mcpConfigFile: path.resolve(env.MYHARNESS_MCP ?? path.join(root, 'mcp.json')), libraryFolder: path.resolve(env.MYHARNESS_LIBRARY ?? path.join(root, 'library')), sessions: new SessionStore(env.MYHARNESS_SESSIONS ?? path.join(root, 'sessions')) });
   await harness.initialize();
   return harness;
 }

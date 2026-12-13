@@ -108,6 +108,7 @@
         <label class="toggle" title="Tools let the model ask the harness to run a function (read a file, get the time...). The model never runs anything itself: it replies with a tool call, the harness runs it and sends the result back in a new request. Unchecked: no tools are described to the model, so it doesn't know they exist."><input id="use-tools" type="checkbox" role="switch" checked title="Offer the checked tools to the model. The harness executes requested calls and sends results back. Turning this off omits tool descriptions from requests."> <span class="help">Tools</span></label>
         <label class="toggle" title="Checked: before write_file or edit_file changes a file, the chat shows the diff (red removed, green added); before run_command runs, it shows the command; before an MCP tool runs, it shows the server, the tool and its arguments; before a file is deleted or moved, or git creates a branch, switches branch or commits, it shows what will happen. The harness then waits for your Approve or Deny. Deny is sent back to the model as the tool's result, so it can adjust. Unchecked: changes are written, and commands and MCP tools run, immediately. Careful: the project-folder limit only applies to the file tools; a shell command can do anything your user account can (cd .., rm...), so approval is the real protection."><input id="ask-approval" type="checkbox" role="switch" checked title="Require approval before file changes, shell commands, MCP calls and git changes. Without an approval response, the action is denied. Turning this off executes these effects immediately."> <span class="help">Ask before changes</span></label>
         <label class="toggle" title="Show the model's thinking in the chat. The model still thinks when this is off; thinking is not kept in memory: with Ollama it is sent back with a tool call during that turn only, then dropped."><input id="show-thinking" type="checkbox" role="switch" checked title="Show the model's thinking in the chat, including earlier thinking. This display preference does not change model generation or the Log."> <span class="help">Show thinking</span></label>
+        <label class="toggle" title="Checked: the project file (AGENTS.md at the root of the project folder) is added to the system message of every request. Unchecked: it is left out, so the model does not receive the project's instructions. You can change it during a conversation: your next message records the change."><input id="use-project-file" type="checkbox" role="switch" checked title="Send the project file (AGENTS.md) in the system message of every request."> <span class="help">Project file</span></label>
         <label class="toggle goals-control" title="Goals are an extra loop on top of the usual tool loop. Checked: the harness offers get_orchestration, configure_goal, get_goal and update_goal (about 400 tokens on every request). If the model calls configure_goal, the harness keeps sending it follow-up rounds until it reports the goal complete or blocked, or a limit is reached. Unchecked: these tools are not sent and the model cannot start or finish a goal; a goal already running stops at its limits or when you press Stop."><input id="use-goals" type="checkbox" role="switch" title="Offer the goal tools to the model so it can start autonomous multi-round work."> <span class="help">Goals</span></label>
         <input id="hide-thinking" type="checkbox" hidden title="Hide thinking in the chat, including earlier thinking. Kept for compatibility; use the Show thinking switch.">
       </div>
@@ -219,6 +220,24 @@ Model: loading…
   <div class="registry-note" data-i18n-html>Servers from the selected MCP registry. Entries are published by their authors and not reviewed. <b>Preview tools</b> connects once to a remote server, lists what it offers and disconnects; nothing is called. Choose <b>Show configuration → Add to harness</b> to save and reload a server, or copy its configuration into your MCP configuration file and choose <b>Reload MCP servers</b> (Web edition: <b>Import MCP config</b>).</div>
   <div id="mcp-registry-results" role="status"></div>
   <button id="mcp-registry-more" type="button" hidden title="Fetch the next page of matching servers from the selected registry.">More results</button>
+</dialog>
+
+<dialog id="own-entry" aria-labelledby="own-entry-title">
+  <form method="dialog" id="own-entry-form">
+    <strong id="own-entry-title"></strong>
+    <p class="note" id="own-entry-note"></p>
+    <label for="own-entry-name">Name</label>
+    <input id="own-entry-name" type="text" maxlength="60" autocomplete="off" title="The name shown in the list: letters, digits, spaces, dots, dashes or underscores.">
+    <label for="own-entry-text">Text</label>
+    <textarea id="own-entry-text" rows="12" placeholder="Paste the text here, or load it from a file." title="The text that will be sent to the model."></textarea>
+    <p id="own-entry-error" role="alert" hidden></p>
+    <span class="buttons">
+      <button id="own-entry-load" type="button" title="Choose a text file on this computer (.md or .txt). Its content fills the text box and its name fills the name.">Load from file</button><input id="own-entry-file" type="file" accept=".md,.txt,.markdown,text/plain,text/markdown" hidden>
+      <button id="own-entry-cancel" type="button" title="Close without adding anything.">Cancel</button>
+      <button id="own-entry-add" class="primary" type="submit" title="Add this text to the list and select it.">Add</button>
+    </span>
+    <div id="own-entry-yours" hidden><strong>Yours</strong><ul id="own-entry-list"></ul></div>
+  </form>
 </dialog>
 
 <script>MyHarnessI18n.apply(document.body); MyHarnessI18n.menu(document.getElementById("ui-language"));</script>

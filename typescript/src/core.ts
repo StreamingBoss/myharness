@@ -72,7 +72,8 @@ export interface CoreEvent {
 export interface Turn {
   userMessage: ChatMessage;
   conversation: ChatMessage[];
-  setup: { agent: string; prompt: string };
+  /** `project_file: false` leaves the project instructions file out of the system message. */
+  setup: { agent: string; prompt: string; project_file?: boolean };
   enabledTools: string[];
   selectedTools: ToolDefinition[];
   useMemory: boolean;

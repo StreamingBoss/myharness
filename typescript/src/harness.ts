@@ -7,7 +7,7 @@ import { HarnessCore, STOPPED_RESULT, type ApprovalOutcome, type ChatMessage, ty
 import { Execution, positiveLimit, executionClock, type ExecutionClock, type ExecutionSnapshot, type StopCause, type RequestBudget } from './execution.js';
 import { characters, estimateTokens, json, lines, pythonRepr, renderQwenPrompt, retainedBoundary, sliceCharacters, splitJson } from './format.js';
 import { skillContext, skillsSection, type Skill } from './catalog.js';
-import type { CatalogPort, RuntimePort, WorkspacePort } from './runtime.js';
+import type { CatalogPort, OwnKind, RuntimePort, WorkspacePort } from './runtime.js';
 import { ESCAPE_NOTE, unescape } from './workspace.js';
 import { setupChanges, withoutThinking, type SetupChange, type TurnSetup } from './setup-changes.js';
 import { VERSION } from './version.js';
@@ -36,6 +36,8 @@ export interface TurnAction {
   message: string; useMemory: boolean; tools: string[]; askApproval: boolean; agent: string; prompt: string; sessionId?: string;
   /** Offer the goal tools to the model. A separate switch from `tools`; defaults on. */
   goals?: boolean;
+  /** Send the project instructions file (AGENTS.md) in the system message; defaults on. */
+  projectFile?: boolean;
 }
 export interface HarnessState {
   /** contextMaximum: the connected model's own context window, when known (Ollama reports it; some cloud providers publish it). */
@@ -47,6 +49,10 @@ export interface ModelPort extends InspectionPort {
 }
 /** The system prompt a new conversation starts with, if it fits the working context (prompts/<name>.md). */
 export const DEFAULT_PROMPT = 'anthropic-claude-opus-4.6-no-tools';
+/** A name the user gives to a system prompt or agent of their own: it is also a file name in the Node runtime. */
+const OWN_NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,59}$/u;
+/** The longest text kept for one of them, in characters. */
+const OWN_MAX = 1_000_000;
 /** The agent a new conversation starts with, if the catalog has it (agents/<name>.md). */
 export const DEFAULT_AGENT = 'pirate';
 export interface HarnessOptions {
@@ -247,7 +253,7 @@ export class Harness implements TurnHost {
     }
     return this.updateGoal(revision, 'resume');
   }
-  private defaultTurn(message: string): TurnAction { return { message, useMemory: true, tools: [...this.session.settings.tools], askApproval: this.session.settings.ask_approval, goals: this.session.settings.goals !== false, ...this.session.setup }; }
+  private defaultTurn(message: string): TurnAction { return { message, useMemory: true, tools: [...this.session.settings.tools], askApproval: this.session.settings.ask_approval, goals: this.session.settings.goals !== false, agent: this.session.setup.agent, prompt: this.session.setup.prompt, projectFile: this.session.setup.project_file !== false }; }
   inspectRun(id?: string): ExecutionSnapshot | undefined {
     if (!id) return this.execution?.inspect();
     const live = this.runs.get(id); if (live) return live.inspect();
@@ -429,6 +435,7 @@ export class Harness implements TurnHost {
       if (typeof settings.use_memory === 'boolean') this.session.settings.use_memory = settings.use_memory;
       if (typeof settings.ask_approval === 'boolean') this.session.settings.ask_approval = settings.ask_approval;
       if (typeof settings.goals === 'boolean') this.session.settings.goals = settings.goals;
+      if (typeof settings.project_file === 'boolean') this.session.settings.project_file = settings.project_file;
       if (Array.isArray(settings.tools) && settings.tools.every(name => typeof name === 'string')) this.session.settings.tools = settings.tools;
     }
     await this.saveSession();
@@ -613,15 +620,49 @@ export class Harness implements TurnHost {
     const available = [...this.availableTools(), ...this.delegationTools().map(tool => tool.function.name)];
     return Object.entries(this.catalog.agents()).map(([name, agent]) => ({ name, source: agent.source, tools: agent.tools.filter(tool => available.includes(tool)) }));
   }
+  /** The system prompts offered: the harness's own and the ones the user added (`source: 'user'`). */
+  promptList(): { name: string; source: string; tokens: number; fits: boolean }[] {
+    const own = new Set(this.catalog.ownPrompts());
+    return Object.entries(this.catalog.prompts()).map(([name, text]) => ({ name, source: own.has(name) ? 'user' : 'harness', tokens: Math.floor(characters(text) / 4), fits: Math.floor(characters(text) / 4) < this.state.contextLength }));
+  }
+  private ownStore(kind: unknown): { kind: OwnKind; label: string; save: NonNullable<RuntimePort['saveOwn']> } {
+    const save = this.options.runtime.saveOwn;
+    if (!save) throw new BackendError('This runtime does not keep your own system prompts and agents.');
+    if (kind !== 'prompt' && kind !== 'agent') throw new BackendError('kind must be "prompt" or "agent"');
+    return { kind, label: kind === 'prompt' ? 'system prompt' : 'agent', save: save.bind(this.options.runtime) };
+  }
+  /**
+   * Adds a system prompt or an agent of the user's to the lists. An agent has the format of agents/<name>.md: optional
+   * `tools:` lines, a `---` line, then the instructions. The runtime keeps the text; a session keeps the text it was sent with.
+   */
+  async addOwn(input: { kind?: unknown; name?: unknown; text?: unknown }): Promise<{ prompts: Record<string, unknown>[]; agents: Record<string, unknown>[] }> {
+    const { kind, label, save } = this.ownStore(input.kind);
+    const name = typeof input.name === 'string' ? input.name.trim() : '';
+    if (!OWN_NAME.test(name)) throw new BackendError('Give it a name of 1 to 60 letters, digits, spaces, dots, dashes or underscores, starting with a letter or a digit.');
+    if (typeof input.text !== 'string' || !input.text.trim()) throw new BackendError(`The ${label} has no text.`);
+    if (characters(input.text) > OWN_MAX) throw new BackendError(`The ${label} is longer than ${OWN_MAX.toLocaleString('en-US')} characters.`);
+    const names = Object.keys(kind === 'prompt' ? this.catalog.prompts() : this.catalog.agents());
+    if (names.some(existing => existing.toLowerCase() === name.toLowerCase())) throw new BackendError(`The name '${name}' is already used by another ${label}.`, 409);
+    await save(kind, name, input.text);
+    return { prompts: this.promptList(), agents: this.agentList() };
+  }
+  /** Removes a system prompt or an agent the user added. A session that was sent with it keeps its saved text. */
+  async deleteOwn(input: { kind?: unknown; name?: unknown }): Promise<{ prompts: Record<string, unknown>[]; agents: Record<string, unknown>[] }> {
+    const { kind, label, save } = this.ownStore(input.kind);
+    const own = kind === 'prompt' ? this.catalog.ownPrompts() : Object.entries(this.catalog.agents()).filter(([, agent]) => agent.source === 'user').map(([name]) => name);
+    if (typeof input.name !== 'string' || !own.includes(input.name)) throw new BackendError(`You have not added any ${label} named '${String(input.name)}'.`, 404);
+    await save(kind, input.name, null);
+    return { prompts: this.promptList(), agents: this.agentList() };
+  }
   async bootstrap(): Promise<Record<string, unknown>> {
     const available = this.availableTools();
     // Definition estimates include names, descriptions and parameter schemas; provider framing is extra.
     const toolTokens = new Map([...TOOLS, ...ORCHESTRATION_TOOLS, ...this.mcp.definitions()].map(tool => [tool.function.name, Math.ceil(characters(json(tool)) / 4)]));
     const agents = this.agentList();
-    const prompts = Object.entries(this.catalog.prompts()).map(([name, text]) => ({ name, tokens: Math.floor(characters(text) / 4), fits: Math.floor(characters(text) / 4) < this.state.contextLength }));
+    const prompts = this.promptList();
     return { provider: this.modelProvider() ?? (this.state.model === 'scripted-demo' ? 'demo' : 'ollama'), ready: this.adapter.ready(this.state.provider ?? 'ollama'), max_output_tokens: this.state.maxOutputTokens, working_context_limit: this.state.contextLength, context_maximum: this.state.contextMaximum ?? null, model: this.state.model, context_length: this.state.contextLength, last_prompt_tokens: this.state.lastPromptTokens,
       memory: this.memoryText(), runtime: this.options.runtime.name, capabilities: this.options.runtime.capabilities, harness_settings: this.harnessSettings(), orchestration: this.getOrchestration(), children: this.listAgents(), unavailable_tools: this.unavailableTools(), tools: [...TOOLS.filter(tool => available.includes(tool.function.name)).map(tool => ({ name: tool.function.name, description: tool.function.description })), ...(this.allowSubagents && !this.parentId ? ORCHESTRATION_TOOLS.map(tool => ({ name: tool.function.name, description: tool.function.description, supported: true })) : []), ...this.mcp.toolList()].map(tool => ({ ...tool, tokens: toolTokens.get(String(tool.name)), tokens_estimated: true })), mcp: this.mcp.status(),
-      version: VERSION, agents, default_agent: agents.some(agent => agent.name === DEFAULT_AGENT) ? DEFAULT_AGENT : '', prompts, default_prompt: prompts.find(prompt => prompt.fits && prompt.name === DEFAULT_PROMPT)?.name ?? '',
+      version: VERSION, own_library: Boolean(this.options.runtime.saveOwn), agents, default_agent: agents.some(agent => agent.name === DEFAULT_AGENT) ? DEFAULT_AGENT : '', prompts, default_prompt: prompts.find(prompt => prompt.fits && prompt.name === DEFAULT_PROMPT)?.name ?? '',
       project: this.state.workspace, locked: this.state.memory.length ? this.session.setup : null, session: this.activeSessionRecord(), sessions: (await this.listSessions()).map(sessionSummary) };
   }
 
@@ -654,7 +695,7 @@ export class Harness implements TurnHost {
           if (expansion) { message = expansion.text; prompt = { type: 'mcp_prompt', server: expansion.server, name: expansion.name }; }
         }
       }
-      const setup = { agent: action.agent, prompt: action.prompt };
+      const setup = this.setupOf(action);
       const wasEmpty = !this.state.memory.length;
       if (action.useMemory && wasEmpty) {
         this.session.setup = setup;
@@ -670,7 +711,7 @@ export class Harness implements TurnHost {
       if (this.settlementQueue.length) conversation.push(...this.settlementQueue.splice(0));
       const { includeGoals, enabledTools, kept } = this.turnTools(action, this.closing);
       // A disconnected MCP server keeps its tools selected for when it returns.
-      this.session.settings = { use_memory: action.useMemory, tools: kept, ask_approval: action.askApproval, goals: action.goals !== false, prompt: action.prompt, agent: action.agent };
+      this.session.settings = { use_memory: action.useMemory, tools: kept, ask_approval: action.askApproval, goals: action.goals !== false, prompt: action.prompt, agent: action.agent, project_file: action.projectFile !== false };
       if (this.session.name === 'New session') this.session.name = await this.uniqueName(sessionTitle(message) || 'New session', this.session.id);
       if (action.useMemory) {
         const current = this.turnSetup(action, kept);
@@ -741,7 +782,11 @@ export class Harness implements TurnHost {
   }
   private turnSetup(action: TurnAction, tools: string[]): TurnSetup {
     return { provider: this.requestProvider(), model: this.state.model, context_length: this.state.contextLength,
-      ...(this.state.maxOutputTokens !== undefined ? { max_output_tokens: this.state.maxOutputTokens } : {}), prompt: action.prompt, agent: action.agent, tools };
+      ...(this.state.maxOutputTokens !== undefined ? { max_output_tokens: this.state.maxOutputTokens } : {}), prompt: action.prompt, agent: action.agent, tools, ...(action.projectFile === false ? { project_file: false } : {}) };
+  }
+  /** The part of a turn's setup that builds the system message. */
+  private setupOf(action: Pick<TurnAction, 'agent' | 'prompt' | 'projectFile'>): Turn['setup'] {
+    return { agent: action.agent, prompt: action.prompt, ...(action.projectFile === false ? { project_file: false } : {}) };
   }
   /** What changed since the last request with memory. Sessions saved before `last_turn` existed compare with their saved setup. */
   private setupChanges(current: TurnSetup): SetupChange[] {
@@ -771,7 +816,7 @@ export class Harness implements TurnHost {
   /** The non-empty pieces of the system message, in the order they are joined. */
   private systemParts(setup: Turn['setup'], withSkills: boolean, enabledTools: string[]): { name: string; text: string }[] {
     const agent = this.selectedAgent(setup.agent);
-    const project = this.session.project_instructions ?? this.catalog.projectInstructions();
+    const project = setup.project_file === false ? null : this.session.project_instructions ?? this.catalog.projectInstructions();
     return [
       { name: 'base prompt', text: this.selectedPrompt(setup.prompt) },
       { name: 'agent', text: agent?.prompt ?? '' },
@@ -857,7 +902,7 @@ export class Harness implements TurnHost {
     const child = new Harness(this.childOptions(adapter, { workspace: this.state.workspace, model, contextLength: this.state.contextLength, provider }), this.session.id, this.family);
     const id = child.activeSessionRecord().id;
     child.session.parent_session_id = this.session.id;
-    child.session.child_task = { task: input.task, timeout_ms: timeoutMs, tools: [...tools], agent: input.agent ?? this.session.setup.agent, prompt: input.prompt ?? this.session.setup.prompt };
+    child.session.child_task = { task: input.task, timeout_ms: timeoutMs, tools: [...tools], agent: input.agent ?? this.session.setup.agent, prompt: input.prompt ?? this.session.setup.prompt, ...(this.session.setup.project_file === false ? { project_file: false } : {}) };
     child.session.settings.ask_approval = this.inheritedApproval();
     const summary: ChildSummary = { id, task: input.task, status: 'running', attempt: 0, timeout_ms: timeoutMs, started_at: new Date().toISOString(), provider, model, tools: [...tools], attempts: [] };
     const managed: ManagedChild = { summary, harness: child, queue: [input.task] };
@@ -957,7 +1002,7 @@ export class Harness implements TurnHost {
         const spec = backend.session.child_task!;
         backend.managedTurn = true;
         try {
-          const outcome = await backend.consumeTurn({ message, useMemory: true, tools: spec.tools, askApproval: backend.session.settings.ask_approval, agent: spec.agent, prompt: spec.prompt }, run);
+          const outcome = await backend.consumeTurn({ message, useMemory: true, tools: spec.tools, askApproval: backend.session.settings.ask_approval, agent: spec.agent, prompt: spec.prompt, projectFile: spec.project_file !== false }, run);
           if (outcome !== 'completed') throw new Error(`Child turn ended: ${outcome}.`);
         } finally { backend.managedTurn = false; }
       }
@@ -1389,13 +1434,13 @@ export class Harness implements TurnHost {
         warnings.push(show.template);
       }
     }
-    const setup = { agent: action.agent, prompt: action.prompt };
+    const setup = this.setupOf(action);
     const includeGoals = !this.parentId && action.goals !== false;
     const tools = [...TOOLS.filter(tool => this.availableTools().includes(tool.function.name)), ...this.mcp.definitions(), ...(includeGoals ? GOAL_TOOLS : []), ...(this.allowSubagents && !this.parentId ? ORCHESTRATION_TOOLS : [])].filter(tool => action.tools.includes(tool.function.name) || (includeGoals && GOAL_TOOLS.some(control => control.function.name === tool.function.name)) || ORCHESTRATION_TOOLS.some(control => control.function.name === tool.function.name));
     const history = action.useMemory ? this.state.memory : [], withSkills = action.tools.includes('use_skill');
     const system = this.systemMessages(setup, withSkills, action.tools);
     return { warnings, mcp: this.mcp.status(), system_prompt: this.selectedPrompt(setup.prompt), prompt_name: setup.prompt, agent: this.selectedAgent(setup.agent), agent_name: setup.agent,
       tools: json(tools, 2), template: show.template, parameters: show.parameters, ...(kv ? { kv_cache: kv, kv_text: kvText(kv) } : {}), final: this.model().includes('qwen') ? renderQwenPrompt([...system, ...history, { role: 'user', content: '(your next message)' }], tools) : `The reconstruction is only written for Qwen templates, and the model is ${this.model()}.`,
-      skills: withSkills ? Object.values(this.effectiveSkills()) : [], skills_section: withSkills ? skillsSection(this.effectiveSkills()) : '', skills_listed: withSkills, project_instructions: this.session.project_instructions ?? this.catalog.projectInstructions(), skill_context: this.skillContext([...system, ...history]) };
+      skills: withSkills ? Object.values(this.effectiveSkills()) : [], skills_section: withSkills ? skillsSection(this.effectiveSkills()) : '', skills_listed: withSkills, project_instructions: this.session.project_instructions ?? this.catalog.projectInstructions(), project_file: setup.project_file !== false, skill_context: this.skillContext([...system, ...history]) };
   }
 }

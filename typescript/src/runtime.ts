@@ -22,9 +22,14 @@ export interface WorkspacePort {
   /** Moves one file to a path that does not exist yet, creating folders as needed. */
   move(from: string, to: string): Promise<void>;
 }
+/** What a user can add to the harness's own lists: a system prompt or an agent. */
+export type OwnKind = 'prompt' | 'agent';
 export interface CatalogPort {
+  /** Agents of the harness ('harness'), the user's own ('user') and the project folder's ('project'). */
   agents(): Record<string, Agent>;
   prompts(): Record<string, string>;
+  /** Names of the system prompts the user added. */
+  ownPrompts(): string[];
   skills(): Record<string, Skill>;
   projectInstructions(): [string, string] | null;
 }
@@ -37,6 +42,8 @@ export interface RuntimePort {
   resolveProject(raw: string): string;
   saveProject(folder: string): Promise<void>;
   executeCommand(command: string, workspace: string, signal: AbortSignal): Promise<{ output: string; status: string }>;
+  /** Keeps a system prompt or agent the user added (an agent in the format of agents/<name>.md), or removes it when `text` is null. Without it, the runtime keeps none. */
+  saveOwn?(kind: OwnKind, name: string, text: string | null): Promise<void>;
   /** Git for the project folder, or undefined when this runtime or folder has none. The git tools are offered only with it. */
   git?(workspace: WorkspacePort, signal: AbortSignal): GitPort | undefined;
   /** Why a built-in tool is not offered, for clients that want to explain it. */

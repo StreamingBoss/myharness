@@ -17,7 +17,7 @@ import type { RuntimePort } from '../runtime.js';
 import type { StoragePort } from './storage.js';
 import { BrowserSessions } from './sessions.js';
 import { BrowserWorkspace, absolutePath, projectFromFiles, type Project } from './workspace.js';
-import { BrowserCatalog, type Library } from './catalog.js';
+import { BrowserCatalog, type Library, type OwnLibrary } from './catalog.js';
 import { BrowserModel } from './model.js';
 import { DEMO_MODEL } from './demo.js';
 import { OllamaAdapter } from '../ollama.js';
@@ -39,7 +39,9 @@ export interface BrowserOptions {
 }
 /** MCP configuration with header values; header values live only in Worker memory. */
 interface McpConfigHolder { value?: unknown }
-type ResolvedBrowserOptions = BrowserOptions & Required<Pick<BrowserOptions, 'allowSubagents' | 'childTools' | 'childRoutes'>>;
+type ResolvedBrowserOptions = BrowserOptions & Required<Pick<BrowserOptions, 'allowSubagents' | 'childTools' | 'childRoutes'>> & { own: OwnLibrary };
+/** Settings entry of the system prompts and agents the user added. */
+const OWN_LIBRARY = 'own-library';
 
 /** Settings entry of the keychain: the providers the user added, their models, and the last connection. */
 const KEYCHAIN = 'keychain';
@@ -78,7 +80,12 @@ export class BrowserHarness extends Harness {
           if (!projects.has(folder)) adapter.exists = () => false;
           return adapter;
         },
-        catalog: workspace => new BrowserCatalog(browser.library, workspace as BrowserWorkspace),
+        catalog: workspace => new BrowserCatalog(browser.library, workspace as BrowserWorkspace, browser.own),
+        async saveOwn(kind, name, text) {
+          const entries = browser.own[`${kind}s`];
+          if (text === null) delete entries[name]; else entries[name] = text;
+          await browser.storage.put('settings', OWN_LIBRARY, browser.own);
+        },
         resolveProject: absolutePath,
         saveProject: folder => browser.storage.put('settings', 'workspace', folder),
         async executeCommand() { throw new BackendError('Bash commands are unavailable in the browser. Use the Node runtime for run_command.'); },
@@ -111,7 +118,8 @@ export class BrowserHarness extends Harness {
     const router = new ProviderRouter(fetch, { demo: new DemoModel(), ollama: new OllamaAdapter(fetch, url ?? 'http://localhost:11434') }, options.model === DEMO_MODEL ? 'demo' : 'ollama');
     const settings = await options.storage.get<{ allowSubagents: boolean; childTools: string[]; childRoutes: { provider: import('../model.js').Provider; model: string }[] }>('settings', 'harness-settings');
     const helper = await options.storage.get<{ endpoint: string }>('settings', 'tokenizer-helper');
-    const harness = new BrowserHarness({ ...options, allowSubagents: settings?.allowSubagents ?? options.allowSubagents ?? false, childTools: settings?.childTools ?? options.childTools ?? [], childRoutes: settings?.childRoutes ?? options.childRoutes ?? [] }, projects, workspace, router);
+    const own = await options.storage.get<OwnLibrary>('settings', OWN_LIBRARY) ?? { prompts: {}, agents: {} };
+    const harness = new BrowserHarness({ ...options, own, allowSubagents: settings?.allowSubagents ?? options.allowSubagents ?? false, childTools: settings?.childTools ?? options.childTools ?? [], childRoutes: settings?.childRoutes ?? options.childRoutes ?? [] }, projects, workspace, router);
     harness.helperEndpoint = helper?.endpoint;
     await harness.initialize(options.fresh);
     // A session saved by the retired scripted demo would stay active and be copied by every new session, and "New session" would then

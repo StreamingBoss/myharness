@@ -277,6 +277,12 @@ the transcript. Project `AGENTS.md`
 instructions refresh when resuming, successfully compacting or changing projects.
 Inspect Explore to see which instructions are actually in the request.
 
+**Add your own…**, the last entry of the System prompt and Agent lists, adds a
+system prompt or an agent of yours: paste the text or load a `.md` or `.txt`
+file. The harness keeps it for later sessions (in this browser for the Web
+edition, in `library/` for the Local edition). The **Project file** switch,
+next to **Show thinking**, leaves `AGENTS.md` out of the system message.
+
 Skills are `skills/<name>/SKILL.md` files in the harness or project folder.
 Enabling `use_skill` offers their names and short descriptions; the model can
 load the full instructions on demand. Typing `/` offers slash autocomplete, and
@@ -336,10 +342,10 @@ summarizes it. The runner restores the latest saved session. Use separate
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the core interface and HTTP endpoints.
 
 Configuration uses `MYHARNESS_MODEL`, `OLLAMA_URL`, `MYHARNESS_WORKSPACE`,
-`MYHARNESS_SESSIONS`, `MYHARNESS_SETTINGS`, `MYHARNESS_MCP`, `MYHARNESS_ROOT` and
-`MYHARNESS_PORT`. Defaults are `qwen3:8b`, `http://localhost:11434`, the saved
-project or `workspace/`, `sessions/`, `settings.json`, `mcp.json`, the current
-directory and port 5001.
+`MYHARNESS_SESSIONS`, `MYHARNESS_SETTINGS`, `MYHARNESS_MCP`, `MYHARNESS_LIBRARY`,
+`MYHARNESS_ROOT` and `MYHARNESS_PORT`. Defaults are `qwen3:8b`,
+`http://localhost:11434`, the saved project or `workspace/`, `sessions/`,
+`settings.json`, `mcp.json`, `library/`, the current directory and port 5001.
 
 ## Web search
 
