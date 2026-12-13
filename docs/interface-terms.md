@@ -27,6 +27,10 @@ Other choices worth keeping:
 - **Names on screen.** "Under the hood" / "Internals": fr Sous le capot / Détails internes; es Bajo el capó / Detalles internos;
   pt Por baixo dos panos / Bastidores; hi अंदर की झलक / इंटरनल्स; de Unter der Haube / Interna; it Sotto il cofano / Dettagli interni; tr Perde arkası /
   İç işleyiş; zh 幕后 / 内部细节; ja 内部動作 / 内部ログ; ko 내부 동작 / 내부 통신; ru Под капотом / Изнутри.
+- **Editions** (Web edition / Local edition, shown next to the version): fr Édition Web / Édition locale; es Edición web / Edición local;
+  pt Edição web / Edição local; de Web-Edition / Lokale Edition; it Edizione web / Edizione locale; tr Web sürümü / Yerel sürüm;
+  zh 网页版 / 本地版; ja Web 版 / ローカル版; ko 웹 에디션 / 로컬 에디션; ru Веб-версия / Локальная версия; hi वेब एडिशन / लोकल एडिशन.
+  Mid-sentence they follow the language's usual case (fr l’édition Web, es la edición local, ru в веб-версии); de keeps "Lokale Edition" capitalised as a name.
 - **API key.** fr clé d’API; es clave de API; de API-Key; ru API-ключ; others keep "API key" or its usual local form.
 - **Master / child agent** (orchestration): the master is the main agent (fr agent principal, es agente principal, ru главный агент…);
   children are subagents, not "children".
