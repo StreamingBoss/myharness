@@ -129,7 +129,6 @@ MyHarnessI18n.add({
   "Continue": "이어서 하기",
   "Continue from here": "여기서부터 이어서 하기",
   "Continuing is offered at the end of a turn, where the model has given its answer.": "이어서 하기는 모델이 답변을 마친 턴의 끝에서만 쓸 수 있습니다.",
-  "Conversation": "대화",
   "Copied": "복사됨",
   "Copy": "복사",
   "Copy not available": "복사할 수 없음",

@@ -15,6 +15,10 @@
 <header id="app-header">
   <div class="brand" translate="no">MyHarness <span>·</span> lab <small id="harness-version" title="Harness version. It changes with every published update."></small><small id="harness-edition"></small></div>
   <span class="chip" id="model-chip" title="The model this session sends requests to."><span class="dot"></span><span id="model-name"></span></span>
+  <div id="setup-picks">
+    <span class="chip setup-pick" title="Choose the base system instructions sent with every model request. You can change it during a conversation: your next message records the change."><label for="prompt" class="help">System prompt:</label><select id="prompt" title="Choose the base system instructions sent with every model request. You can change it during a conversation: your next message records the change."></select></span>
+    <span class="chip setup-pick" title="Choose additional persona instructions and its suggested tools. You can change it during a conversation: your next message records the change."><label for="agent" class="help">Agent:</label><select id="agent" title="Choose additional persona instructions and its suggested tools. You can change it during a conversation: your next message records the change."></select></span>
+  </div>
   <div class="header-actions">
     <button id="sessions-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="sessions-panel" title="Open the list of saved sessions: load one to continue it, start a new one, rename, delete, export or import.">Session: <strong id="session-title">…</strong> ▾</button>
     <button id="open-settings" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-drawer" title="Open the settings: model, instructions, project folder and connections.">Settings</button>
@@ -64,17 +68,6 @@
         <button id="set-project" title="Use the path typed in the field as the project folder.">Set</button>
       </div>
       <span id="project-error"></span>
-    </section>
-    <section id="settings-conversation" class="settings-group" aria-labelledby="settings-conversation-title">
-      <h3 id="settings-conversation-title">Conversation</h3>
-      <span class="setting" title="Choose the base system instructions sent with every model request. You can change it during a conversation: your next message records the change.">
-        <label for="prompt" class="help">System prompt:</label>
-        <select id="prompt" title="Choose the base system instructions sent with every model request. You can change it during a conversation: your next message records the change."></select>
-      </span>
-      <span class="setting" title="Choose additional persona instructions and its suggested tools. You can change it during a conversation: your next message records the change.">
-        <label for="agent" class="help">Agent:</label>
-        <select id="agent" title="Choose additional persona instructions and its suggested tools. You can change it during a conversation: your next message records the change."></select>
-      </span>
     </section>
   </div>
 </aside>
