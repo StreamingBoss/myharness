@@ -419,9 +419,47 @@ function holdQueue() {
   showQueue();
 }
 
+// What was typed before, messages and commands alike, comes back with the arrow keys, like a shell history.
+// It is a convenience of this browser only: the harness neither reads nor keeps it.
+const inputHistory = (() => {
+  try { const saved = JSON.parse(localStorage.getItem("inputHistory")); return Array.isArray(saved) ? saved.filter(item => typeof item === "string") : []; }
+  catch { return []; }
+})();
+let historyIndex = -1;  // the entry shown in the box, or -1 while writing a new one
+let historyDraft = "";
+function rememberInput(text) {
+  historyIndex = -1;
+  if (inputHistory.at(-1) === text) return;
+  inputHistory.push(text);
+  if (inputHistory.length > 100) inputHistory.shift();
+  try { localStorage.setItem("inputHistory", JSON.stringify(inputHistory)); } catch {}
+}
+// Up works from the start of the box, Down browses only an unedited entry; elsewhere the arrows move the cursor as usual.
+function recallInput(e) {
+  if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || input.selectionStart !== input.selectionEnd) return;
+  const browsing = historyIndex >= 0 && input.value === inputHistory[historyIndex];
+  const atStart = input.selectionStart === 0, atEnd = input.selectionStart === input.value.length;
+  let index;
+  if (e.key === "ArrowUp") {
+    if (!atStart && !(browsing && atEnd)) return;
+    index = browsing ? historyIndex - 1 : inputHistory.length - 1;
+    if (index < 0) return;
+    if (!browsing) historyDraft = input.value;
+  } else {
+    if (!browsing || !(atStart || atEnd)) return;
+    index = historyIndex + 1;
+  }
+  e.preventDefault();
+  historyIndex = index < inputHistory.length ? index : -1;
+  input.value = historyIndex < 0 ? historyDraft : inputHistory[historyIndex];
+  input.setSelectionRange(input.value.length, input.value.length);
+  fitInput();
+}
+
 async function sendMessage() {
   const text = input.value.trim();
   if (!text) return;
+  rememberInput(text);
 
   input.value = "";
   fitInput();
@@ -1730,6 +1768,7 @@ function fitInput() {
 
 input.addEventListener("input", fitInput);
 input.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowUp" || e.key === "ArrowDown") { recallInput(e); return; }
   if (e.key !== "Enter") return;
   e.preventDefault();
   if (e.ctrlKey) {
