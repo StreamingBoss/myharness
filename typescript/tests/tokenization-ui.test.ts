@@ -86,9 +86,9 @@ test('viewer distinguishes count-only, configured-tokenizer, unavailable and fai
   const base = { model: 'qwen', provider: 'ollama', source: 'configured tokenizer', explanation: 'Separately tokenized; not inference capture.', coverage: 'Rendered prompt.', limitations: ['Model match is operator configured.'], groups: [] };
   await page.evaluate(data => (globalThis as unknown as { viewer: { render(data: unknown): void } }).viewer.render(data), { ...base, fidelity: 'configured-tokenizer', count: 0, renderedPrompt: '<|marker|>' });
   await page.getByText('Configured tokenizer · separate tokenization', { exact: true }).waitFor(); await page.getByText('Ollama-rendered prompt text (separate inspection)').click(); assert.match(await page.locator('#root').textContent() ?? '', /<\|marker\|>/);
-  // No pieces: a callout says so up front, with the backend's reason and where to read about setups that can show pieces.
+  // No pieces: a callout says so up front, with the backend’s reason.
   const empty = await page.locator('#token-empty').textContent() ?? '';
-  assert.match(empty, /^No token pieces to show for this request\.Separately tokenized; not inference capture\.TOKENIZATION\.md describes/);
+  assert.match(empty, /^No token pieces to show for this request\.Separately tokenized; not inference capture\.$/);
   assert.equal(await page.locator('#token-details').isVisible(), false); assert.doesNotMatch(await page.locator('#token-about').textContent() ?? '', /Separately tokenized/);
   await page.evaluate(data => (globalThis as unknown as { viewer: { render(data: unknown): void } }).viewer.render(data), { ...base, fidelity: 'count-only', count: 10 }); assert.match(await page.locator('#token-summary').textContent() ?? '', /Count only/); assert.equal(await page.locator('.token-chip').count(), 0);
   assert.match(await page.locator('#token-about').textContent() ?? '', /Model: qwen · Provider: ollama · Source: configured tokenizer.*Coverage: Rendered prompt\.Model match is operator configured\./);
