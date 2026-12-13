@@ -106,7 +106,6 @@
       if (!hasPieces) {
         const empty = element('div', undefined, 'token-empty'); empty.id = 'token-empty';
         empty.append(element('strong', t('No token pieces to show for this request.')), element('p', present(data.explanation)));
-        empty.append(element('p', t('TOKENIZATION.md describes which providers and setups can show token pieces, for example a matching llama.cpp tokenizer for a local Ollama model.')));
         this.summary.append(empty);
       }
       this.about.append(element('p', t('Model: {model} · Provider: {provider} · Source: {source}', { model: data.model, provider: data.provider, source: data.source })));

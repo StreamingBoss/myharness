@@ -5,6 +5,7 @@ settings.json
 .coverage
 .coverage-html/
 sessions/
+library/
 node_modules/
 dist/
 coverage/

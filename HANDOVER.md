@@ -80,6 +80,22 @@ preserved thinking (Claude Haiku 5.5, Sonnet 5.5, Opus 5.5, Fable 5.1+) a change
 returns HTTP 400 "The block is bound to a different conversation". Dropped thinking is not
 restored when a replay continues from a step before the change.
 
+The project file switch (`TurnAction.projectFile`, `project_file` on the wire, on by default) leaves the project
+instructions out of the system message. Only `false` is stored (`setup.project_file`, `last_turn.project_file`), so
+sessions saved before it compare as "sent"; switching it is the `project_file` setup change, and a child agent follows
+the session that starts it.
+
+A user's own system prompts and agents (`Harness.addOwn` / `deleteOwn`, `POST /library` and `/library/delete`): the
+backend checks the name (it is a file name in Node) and refuses a name already in that list; the runtime keeps the text
+through `RuntimePort.saveOwn`: `.md` files under `library/prompts` and `library/agents` in Node (`MYHARNESS_LIBRARY`,
+gitignored), the `own-library` settings entry in the browser. The catalogs list them with the source `user`, between
+the harness's and the project folder's. A runtime without `saveOwn` reports `own_library: false` and the page offers no
+"Add your own…" entry. Sessions keep the text they were sent with, so deleting an entry never changes a conversation.
+
+Streamed model answers have a limit on silence, not on length (`silence.ts`, 3 minutes without a byte; Ollama,
+Anthropic, OpenAI, Gemini and the OpenAI-compatible services), so a long-thinking model is not cut off. Requests that do
+not stream (model lists and details, compaction summaries, the Vertex adapter) keep 3 minutes for the whole request.
+
 Post-mortem of a failed request: the session already holds the `setup_changed` event, the
 `request` event with the exact body posted (`wire_request` for cloud services, `parts` for
 Ollama) and the `stopped` event. A model service's HTTP error is a `ServiceError`
@@ -115,8 +131,9 @@ repeat-call guard used by the core; the UI only words `guard` events and denials
 
 Context handling trims old tool output at 75% pressure and attempts summarization
 at 90%, retaining the last four messages and whole tool batches. Failed, empty,
-incomplete or larger summaries leave memory unchanged. Estimates and Qwen prompt
-reconstruction remain illustrative. Node Stop aborts model requests and command
+incomplete or larger summaries leave memory unchanged. Estimates remain
+illustrative; the final prompt view asks Ollama to render the next request
+(`_debug_render_only`) and gives a reason for other providers. Node Stop aborts model requests and command
 process groups and denies pending approvals. Resume repairs incomplete tool
 batches without rerunning them.
 

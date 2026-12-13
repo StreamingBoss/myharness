@@ -17,7 +17,7 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-22.04, name: linux-x64, experimental: false }
-          - { os: macos-14, name: macos-arm64, experimental: false }
+          - { os: macos-15, name: macos-arm64, experimental: false }
           # Not yet run on a real Windows machine: a failure here does not block the other downloads.
           - { os: windows-2022, name: windows-x64, experimental: true }
     runs-on: ${{ matrix.os }}

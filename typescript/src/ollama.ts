@@ -1,3 +1,4 @@
+import { SILENCE_LIMIT_MS, silenceLimit } from './silence.js';
 import { timeoutDuration } from './error-messages.js';
 import { DiagnosticError, failureDetails } from './failure.js';
 import type { ModelOption } from "./model.js";
@@ -31,14 +32,13 @@ export class OllamaAdapter {
   async inspectTokens(payload: ModelRequest, signal?: AbortSignal, progress?: InspectionProgress): Promise<TokenInspection> {
     const result = unavailable(payload.model, this.provider, 'Ollama does not expose input token IDs through its normal chat API.');
     progress?.('rendering');
-    let data: Record<string, unknown>;
-    try { data = await this.request('chat', { ...payload, stream: false, _debug_render_only: true, options: { ...payload.options, num_predict: 1 } }, signal); }
+    let prompt: unknown;
+    try { prompt = await this.rendered(payload, signal); }
     catch (error) {
       const reason = error instanceof Error && /^Ollama request failed with HTTP \d+$/.test(error.message) ? error.message : 'Ollama could not prepare the saved message for token inspection. The connection may have failed, timed out, or been cancelled. [Time limit: 3 minutes]';
       result.explanation = `Ollama prompt rendering failed: ${reason} Check the Ollama server and its support for _debug_render_only. No tokenizer request was sent.`;
       return result;
     }
-    const prompt = (data._debug_info as { rendered_template?: unknown } | undefined)?.rendered_template;
     if (typeof prompt !== 'string') {
       result.explanation = 'This Ollama version did not return a rendered prompt. Token inspection needs support for _debug_render_only.';
       return result;
@@ -68,6 +68,24 @@ export class OllamaAdapter {
       count: group.tokens.length, groups: [group] };
   }
 
+  /**
+   * Asks Ollama to build the prompt text with the model's own template and stop there (`_debug_render_only`).
+   * A server too old to know the flag generates instead, so generation is limited to one token; it then returns no text.
+   */
+  private async rendered(payload: ModelRequest, signal?: AbortSignal): Promise<unknown> {
+    const data = await this.request('chat', { ...payload, stream: false, _debug_render_only: true, options: { ...payload.options, num_predict: 1 } }, signal);
+    return (data._debug_info as { rendered_template?: unknown } | undefined)?.rendered_template;
+  }
+  async renderPrompt(payload: ModelRequest, signal?: AbortSignal): Promise<string> {
+    let prompt: unknown;
+    try { prompt = await this.rendered(payload, signal); }
+    catch (error) {
+      throw new Error(`Ollama final prompt rendering failed: ${error instanceof DiagnosticError ? error.failure.reason : (error as Error).message}`);
+    }
+    if (typeof prompt !== 'string') throw new Error('Ollama did not return a final prompt. This Ollama version may not support _debug_render_only.');
+    return prompt;
+  }
+
   private fetch(input: string, init: Parameters<FetchLike>[1]): Promise<FetchResponse> {
     // Browser/Worker fetch rejects an adapter object as its receiver.
     const fetch_ = this.fetch_;
@@ -77,21 +95,22 @@ export class OllamaAdapter {
   private fetchResponse(url: string, init: Parameters<FetchLike>[1], timeoutMs: number): Promise<FetchResponse> {
     return this.fetch(url, init).catch(error => {
       const reason = error instanceof Error && /^Ollama request failed with HTTP \d+$/.test(error.message) ? error.message : 'Could not connect to Ollama. Check its address, browser access and network connection.';
+      if (error instanceof DiagnosticError) throw error;
       throw new DiagnosticError(failureDetails(reason, 'model', 'Ollama', 'Check that Ollama is running and the selected model is installed, then retry.', timeoutMs));
     });
   }
   async *streamChat(payload: ModelRequest, signal?: AbortSignal): AsyncGenerator<string> {
-    const response = await this.fetchResponse(`${this.baseUrl}/api/chat`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(wireBody(payload)),
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(180_000)]) : AbortSignal.timeout(180_000),
-    }, 180_000);
+    const silence = silenceLimit('Ollama', signal);
+    const response = await silence.heard(this.fetchResponse(`${this.baseUrl}/api/chat`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(wireBody(payload)), signal: silence.signal,
+    }, SILENCE_LIMIT_MS));
     if (!response.ok) throw new Error(`Ollama request failed with HTTP ${response.status}`);
     if (!response.body) throw new Error("Ollama returned no response body");
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffered = "";
     try { while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await silence.heard(reader.read());
       buffered += decoder.decode(value, { stream: !done });
       let newline = buffered.indexOf("\n");
       while (newline >= 0) {

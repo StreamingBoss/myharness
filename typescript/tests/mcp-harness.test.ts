@@ -174,7 +174,6 @@ test('Node: MCP prompts as slash commands, resource tools, explore, reload and H
 
   const explored = await harness.explore({ useMemory: true, tools: ['mcp__files__echo', 'list_mcp_resources'], agent: '', prompt: '' });
   assert.match(String(explored.tools), /mcp__files__echo[\s\S]*list_mcp_resources/);
-  assert.match(String(explored.final), /This is generated|reconstruction/);
   assert.equal((explored.mcp as { servers: unknown[] }).servers.length, 1);
 
   const server = createHarnessServer(harness);

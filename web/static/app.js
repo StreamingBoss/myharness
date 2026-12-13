@@ -39,6 +39,7 @@ const resetBtn = document.getElementById("reset");
 const memoryCheckbox = document.getElementById("use-memory");
 const toolsCheckbox = document.getElementById("use-tools");
 const askApprovalCheckbox = document.getElementById("ask-approval");
+const projectFileCheckbox = document.getElementById("use-project-file");
 const goalsCheckbox = document.getElementById("use-goals");
 const goalsEnabled = new URLSearchParams(location.search).get("goals") === "1";
 document.body.classList.toggle("goals-off", !goalsEnabled);
@@ -60,7 +61,7 @@ let initialized = false;
 const tokenViewer = new TokenViewer(document.getElementById('tokenization'), (path, options) => backendFetch(api(path), options), busy => setControlsDisabled(busy));
 const requestView = new RequestView(document.getElementById('request-view'));
 const vocabularyViewer = new VocabularyViewer(document.getElementById('vocabulary'), (path, options) => backendFetch(api(path), options));
-const orchestrationPanel = new OrchestrationPanel(document.getElementById('chat-pane'), (path, options) => backendFetch(api(path), options), () => ({ use_memory: memoryCheckbox.checked, ask_approval: askApprovalCheckbox.checked, goals: goalsCheckbox.checked, tools: toolCheckboxes.filter(box => box.checked).map(box => box.value), agent: agentSelect.value, prompt: promptSelect.value }));
+const orchestrationPanel = new OrchestrationPanel(document.getElementById('chat-pane'), (path, options) => backendFetch(api(path), options), () => ({ use_memory: memoryCheckbox.checked, ask_approval: askApprovalCheckbox.checked, goals: goalsCheckbox.checked, project_file: projectFileCheckbox.checked, tools: toolCheckboxes.filter(box => box.checked).map(box => box.value), agent: agentSelect.value, prompt: promptSelect.value }));
 const sessionSelect = document.getElementById("session-select");
 const sessionStatus = document.getElementById("session-status");
 
@@ -69,7 +70,7 @@ async function saveSessionSettings() {
   if (!session.id) return;
   markSessionSaving();
   const settings = {use_memory: memoryCheckbox.checked, tools: currentTools(),
-    ask_approval: askApprovalCheckbox.checked, goals: goalsCheckbox.checked};
+    ask_approval: askApprovalCheckbox.checked, goals: goalsCheckbox.checked, project_file: projectFileCheckbox.checked};
   try {
     const response = await backendFetch(api("/sessions/" + session.id), {method: "PATCH", headers: {"Content-Type":"application/json"}, body: JSON.stringify({settings})});
     if (!response.ok) throw responseError(await response.json());
@@ -80,7 +81,7 @@ async function saveSessionSettings() {
 // "New session" is the backend's placeholder name until the first message names the session: shown translated.
 const sessionName = name => name === "New session" ? t("New session") : name;
 // Where an agent or skill comes from: the MyHarness library ("harness"), the project folder, or a saved session.
-const sourceLabel = source => ({ harness: t("harness"), project: t("project"), "saved session": t("saved session") })[source] || source;
+const sourceLabel = source => ({ harness: t("harness"), user: t("yours"), project: t("project"), "saved session": t("saved session") })[source] || source;
 // Recorded sessions ship with the page (recorded/index.json, built from recorded-sessions/<language>/): those in the
 // interface language, or in English where that language has none. Without the index (Node host) there are none.
 let recordedSessions = [], savedSessions = [], savedSelected = "";
@@ -498,8 +499,8 @@ async function modelCommand(text) {
 }
 
 function currentChoices() {
-  return { prompt: promptSelect.value, agent: agentSelect.value, tools: toolCheckboxes.filter(c => c.checked).map(c => c.value),
-    memory: memoryCheckbox.checked, approval: askApprovalCheckbox.checked, goals: goalsCheckbox.checked };
+  return { prompt: promptSelect.value, agent: agentSelect.value, tools: toolCheckboxes.filter(c => c.checked).map(c => c.value), toolsOn: toolsCheckbox.checked,
+    memory: memoryCheckbox.checked, approval: askApprovalCheckbox.checked, goals: goalsCheckbox.checked, projectFile: projectFileCheckbox.checked };
 }
 
 // What the next message is sent with. The backend compares it with the previous message's setup.
@@ -509,6 +510,7 @@ function turnSettings() {
     use_memory: memoryCheckbox.checked,
     ask_approval: askApprovalCheckbox.checked,
     goals: goalsCheckbox.checked,
+    project_file: projectFileCheckbox.checked,
     agent: agentSelect.value,
     prompt: promptSelect.value,
     tools: toolsCheckbox.checked ? toolCheckboxes.filter((c) => c.checked).map((c) => c.value) : [],
@@ -537,7 +539,8 @@ function setupChangeLines(changes) {
     else if (change.what === "tools") {
       if (change.off.length) lines.push(t("Tools turned off: {names}. The model no longer receives their definitions; earlier calls stay in memory.", { names: change.off.join(", ") }));
       if (change.on.length) lines.push(t("Tools turned on: {names}.", { names: change.on.join(", ") }));
-    } else if (change.what === "thinking") lines.push(tn("The thinking of {count} earlier answer is no longer sent: providers tie thinking to the model, system prompt and tools it was produced with.", "The thinking of {count} earlier answers is no longer sent: providers tie thinking to the model, system prompt and tools it was produced with.", change.replies));
+    } else if (change.what === "project_file") lines.push(change.to ? t("Project file turned on: the project instructions (AGENTS.md) are sent again in the system message.") : t("Project file turned off: the project instructions (AGENTS.md) are no longer sent in the system message."));
+    else if (change.what === "thinking") lines.push(tn("The thinking of {count} earlier answer is no longer sent: providers tie thinking to the model, system prompt and tools it was produced with.", "The thinking of {count} earlier answers is no longer sent: providers tie thinking to the model, system prompt and tools it was produced with.", change.replies));
     else lines.push(change.to ? t("Skills turned on: the skill list and the use_skill tool are sent again.") : t("Skills turned off: the skill list and the use_skill tool are no longer sent."));
   }
   return lines;
@@ -788,7 +791,7 @@ const EXPLORE_NOTES = {
   tools: t("The checked tools, exactly as the harness sends them: a separate 'tools' field of the request, next to 'messages'. The model's template then turns them into text inside the system part; see 'final prompt'."),
   skills: t("Green = text present in the harness context: names/descriptions in the system message, instruction lines in retained messages or the active turn. Updates as skills load via use_skill, /name or read_file; clears when that text leaves memory. Ollama may truncate overflowing requests without reporting which text remains. Skills are skills/<name>/SKILL.md files, in myharness or in the project folder."),
   template: t("Comes with the model, from Ollama (/api/show). The template is the program that turns the system message, the tools and the conversation into the single text the model reads. The parameters are the model's default settings. The KV cache estimate shows how much memory the harness's working context reserves for this model."),
-  final: t("An illustrative Qwen prompt reconstruction for the next request, including project instructions, tools and conversation. This is generated locally, not captured from Ollama; a different model template or Ollama version may render different text. SENT shows the actual API payload. Highlighted: special tokens and structural tags."),
+  final: t("The exact text the model reads for the next request: the system message, project instructions, tools and conversation, put together by the model's own template. Ollama builds it when asked, without generating an answer; other model services do not show theirs. Highlighted: special tokens and structural tags."),
 };
 
 function currentTools() {
@@ -798,7 +801,7 @@ function currentTools() {
 function showHighlighted(text) {
   // special tokens like <|im_start|> and structural tags in color; everything else as text
   exploreEl.replaceChildren();
-  const pattern = /<\|[a-z_]+\|>|<\/?(?:tools|tool_call|tool_response|think)>|\/think/g;
+  const pattern = /<\|[a-z_]+\|>|<(?:start_of_turn|end_of_turn|bos)>|<\/?(?:tools|tool_call|tool_response|think)>|\/think/g;
   let last = 0;
   for (const match of text.matchAll(pattern)) {
     exploreEl.append(text.slice(last, match.index));
@@ -1067,10 +1070,12 @@ async function refreshExplorer() {
       body: JSON.stringify({
         use_memory: memoryCheckbox.checked,
         goals: goalsCheckbox.checked,
+        project_file: projectFileCheckbox.checked,
         agent: agentSelect.value,
         prompt: promptSelect.value,
         tools: currentTools(),
         describe_model: view === "template",
+        render_prompt: view === "final",
       }),
     });
     data = await resp.json();
@@ -1097,6 +1102,7 @@ async function refreshExplorer() {
     text = data.project_instructions
       ? data.project_instructions[0] + "\n\n" + data.project_instructions[1]
       : t("none: create AGENTS.md in the project folder");
+    if (data.project_instructions && data.project_file === false) text = t("(Project file is switched off: this file is not sent to the model)") + "\n\n" + text;
   } else if (view === "tools") {
     text = data.tools === "[]" ? t("(no tools checked: the request has no 'tools' field)") : data.tools;
   } else if (view === "skills") {
@@ -1108,13 +1114,14 @@ async function refreshExplorer() {
     text = t("TEMPLATE") + "\n\n" + data.template + "\n\n" + t("PARAMETERS") + "\n\n" + data.parameters +
       (data.kv_text ? "\n\n" + t("KV CACHE (estimate)") + "\n\n" + data.kv_text : "");
   } else {
-    text = data.final;
+    // Without a text, the harness gives the reason (final_reason) instead.
+    text = data.final_reason ? formatFailure(undefined, data.final_reason) : data.final;
   }
-  if (view !== "template" && view !== "skills") {
+  if (view !== "template" && view !== "skills" && !data.final_reason) {
     note += "  " + t("(~{count} tokens)", { count: Math.round(text.length / 4) });
   }
   exploreNote.textContent = note;
-  if (view === "final") showHighlighted(text);
+  if (view === "final" && !data.final_reason) showHighlighted(text);
   else exploreEl.textContent = text;
 }
 
@@ -1141,7 +1148,7 @@ inspectorTabs.forEach((tab, i) => {
 exploreView.addEventListener("change", syncInspectorTabs);
 syncInspectorTabs();
 // deferred, so it runs after the other change handlers (choosing an agent ticks its tools)
-for (const el of [promptSelect, agentSelect, toolsCheckbox, memoryCheckbox, ...toolCheckboxes]) {
+for (const el of [promptSelect, agentSelect, toolsCheckbox, memoryCheckbox, projectFileCheckbox, ...toolCheckboxes]) {
   el.addEventListener("change", () => setTimeout(refreshExplorer));
 }
 
@@ -1242,7 +1249,7 @@ function setChangeStatus(box, approved, doneLabel, denial = t("refused")) {
 
 function setControlsDisabled(disabled) {
   for (const el of [input, sendBtn, resetBtn, compactBtn, clearBtn, memoryCheckbox, toolsCheckbox, goalsCheckbox,
-                    askApprovalCheckbox, projectInput, setProjectBtn, browseBtn, mcpReloadBtn, contextSlider]) {
+                    askApprovalCheckbox, projectFileCheckbox, projectInput, setProjectBtn, browseBtn, mcpReloadBtn, contextSlider]) {
     el.disabled = disabled;
   }
   // While a turn runs, the message box and Send stay usable: Send then queues the message.
@@ -1268,15 +1275,24 @@ let prompts = [];
 function promptLabel(p) {
   return p.fits ? t("{name} (~{count} tokens)", { name: p.name, count: p.tokens }) : t("{name} (~{count} tokens) — too big for the context window", { name: p.name, count: p.tokens });
 }
-promptSelect.add(new Option(t("none"), ""));
-for (const p of prompts) {
-  const option = new Option(promptLabel(p), p.name);
-  option.disabled = !p.fits;
-  promptSelect.add(option);
+// The last entry of both lists, when the backend can keep the user's own system prompts and agents.
+const ADD_OWN = "__add__";
+let ownLibrary = false;
+function fillPromptSelect() {
+  const previous = promptSelect.value;
+  promptSelect.replaceChildren(new Option(t("none"), ""));
+  for (const p of prompts) {
+    const option = new Option(promptLabel(p.source === "user" ? { ...p, name: p.name + " · " + t("yours") } : p), p.name);
+    option.disabled = !p.fits;
+    promptSelect.add(option);
+  }
+  if (session.snapshots?.prompt?.name && !prompts.some(p => p.name === session.snapshots.prompt.name)) {
+    promptSelect.add(new Option(t("{name} (saved with this session)", { name: session.snapshots.prompt.name }), session.snapshots.prompt.name));
+  }
+  if (ownLibrary) promptSelect.add(new Option(t("Add your own…"), ADD_OWN));
+  promptSelect.value = [...promptSelect.options].some(option => option.value === previous) ? previous : "";
 }
-if (session.snapshots?.prompt?.name && !prompts.some(p => p.name === session.snapshots.prompt.name)) {
-  promptSelect.add(new Option(t("{name} (saved with this session)", { name: session.snapshots.prompt.name }), session.snapshots.prompt.name));
-}
+fillPromptSelect();
 if (session.snapshots?.agent?.name && !agents.some(a => a.name === session.snapshots.agent.name)) {
   agents.push({name: session.snapshots.agent.name, source: "saved session", tools: session.snapshots.agent.value?.tools || []});
 }
@@ -1287,6 +1303,7 @@ function fillAgentSelect() {
   for (const a of agents) {
     agentSelect.add(new Option(a.name + " (" + sourceLabel(a.source) + ")", a.name));
   }
+  if (ownLibrary) agentSelect.add(new Option(t("Add your own…"), ADD_OWN));
   if (previous && !agents.some((a) => a.name === previous)) {
     addDivider(t("— agent {name} not in this project: agent set to none —", { name: previous }));
   } else {
@@ -1304,6 +1321,83 @@ agentSelect.addEventListener("change", () => {
     }
     syncToolGroups();
   }
+});
+
+// The user's own system prompts and agents. The backend validates, stores and lists them (POST /library and
+// /library/delete); this dialog only collects a name and a text, pasted or read from a file of this computer.
+const ownDialog = document.getElementById("own-entry");
+const ownName = document.getElementById("own-entry-name");
+const ownText = document.getElementById("own-entry-text");
+const ownError = document.getElementById("own-entry-error");
+const ownFile = document.getElementById("own-entry-file");
+let ownKind = "prompt";
+const ownSelect = () => ownKind === "prompt" ? promptSelect : agentSelect;
+// The backend's own reason (a name already used, an empty text…), as it gave it.
+function showOwnError(error) { ownError.textContent = error ? error.message : ""; ownError.hidden = !error; }
+function fillOwnList() {
+  const names = (ownKind === "prompt" ? prompts : agents).filter(entry => entry.source === "user").map(entry => entry.name);
+  document.getElementById("own-entry-yours").hidden = !names.length;
+  document.getElementById("own-entry-list").replaceChildren(...names.map(name => {
+    const item = document.createElement("li"), label = document.createElement("span"), remove = document.createElement("button");
+    label.textContent = name; label.translate = false;
+    remove.type = "button"; remove.textContent = t("Delete"); remove.dataset.name = name;
+    remove.title = t("Remove it from the list. A session that was sent with it keeps its saved text.");
+    remove.addEventListener("click", () => deleteOwn(name));
+    item.append(label, remove);
+    return item;
+  }));
+}
+// The lists as the backend now has them. `selected`: the entry to select; the entry it replaces is deselected if it is gone.
+function applyOwnLists(result, selected) {
+  prompts = result.prompts; agents = result.agents;
+  const select = ownSelect(), names = (ownKind === "prompt" ? prompts : agents).map(entry => entry.name);
+  if (!names.includes(select.value)) select.value = "";
+  fillPromptSelect(); fillAgentSelect();
+  if (selected !== undefined && [...select.options].some(option => option.value === selected && !option.disabled)) select.value = selected;
+  select.dispatchEvent(new Event("change"));
+  fillOwnList();
+}
+function openOwnDialog(kind) {
+  ownKind = kind;
+  document.getElementById("own-entry-title").textContent = kind === "prompt" ? t("Add a system prompt of your own") : t("Add an agent of your own");
+  document.getElementById("own-entry-note").textContent = kind === "prompt"
+    ? t("It joins the System prompt list and is kept by this harness for later sessions. The text is sent as the base system instructions, exactly as written.")
+    : t("It joins the Agent list and is kept by this harness for later sessions. The text is added to the system message after the system prompt. To suggest tools, start with a line such as “tools: read_file, search”, then a line “---”, then the instructions.");
+  ownName.value = ""; ownText.value = ""; showOwnError();
+  fillOwnList();
+  ownDialog.showModal();
+  ownName.focus();
+}
+async function deleteOwn(name) {
+  if (!confirm(ownKind === "prompt" ? t("Delete your system prompt “{name}”?", { name }) : t("Delete your agent “{name}”?", { name }))) return;
+  try { applyOwnLists(await postJson("/library/delete", { kind: ownKind, name })); showOwnError(); }
+  catch (error) { showOwnError(error); }
+}
+for (const [select, kind] of [[promptSelect, "prompt"], [agentSelect, "agent"]]) {
+  // Remembered before the list opens, so choosing "Add your own…" leaves the selection as it was.
+  const remember = () => { if (select.value !== ADD_OWN) select.dataset.previous = select.value; };
+  select.addEventListener("focus", remember); select.addEventListener("pointerdown", remember);
+  select.addEventListener("change", event => {
+    if (select.value !== ADD_OWN) return;
+    event.stopImmediatePropagation();
+    select.value = select.dataset.previous || "";
+    openOwnDialog(kind);
+  }, true);
+}
+document.getElementById("own-entry-load").addEventListener("click", () => ownFile.click());
+ownFile.addEventListener("change", async () => {
+  const file = ownFile.files[0]; ownFile.value = "";
+  if (!file) return;
+  ownText.value = await file.text();
+  if (!ownName.value.trim()) ownName.value = file.name.replace(/\.[^.]+$/, "").slice(0, 60);
+  showOwnError();
+});
+document.getElementById("own-entry-cancel").addEventListener("click", () => ownDialog.close());
+document.getElementById("own-entry-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const name = ownName.value.trim();
+  try { applyOwnLists(await postJson("/library", { kind: ownKind, name, text: ownText.value }), name); ownDialog.close(); }
+  catch (error) { showOwnError(error); }
 });
 
 async function setProject() {
@@ -1576,6 +1670,7 @@ function initialize(data) {
   sessionEvents = session.events || [];
   agents = data.agents;
   prompts = data.prompts;
+  ownLibrary = data.own_library === true;
   const locked = data.locked;
   projectInput.value = data.project;
   // The browser backend reports model_connected; the Node backend always has its configured model.
@@ -1589,13 +1684,7 @@ function initialize(data) {
   memoryEl.textContent = data.memory;
   renderTools(data.tools);
   fillSessionSelect(data.sessions, session.id);
-  promptSelect.replaceChildren(new Option(t("none"), ""));
-  for (const p of prompts) {
-    const option = new Option(promptLabel(p), p.name);
-    option.disabled = !p.fits;
-    promptSelect.add(option);
-  }
-  if (session.snapshots?.prompt?.name && !prompts.some(p => p.name === session.snapshots.prompt.name)) promptSelect.add(new Option(t("{name} (saved with this session)", { name: session.snapshots.prompt.name }), session.snapshots.prompt.name));
+  fillPromptSelect();
   if (session.snapshots?.agent?.name && !agents.some(a => a.name === session.snapshots.agent.name)) agents.push({name: session.snapshots.agent.name, source: "saved session", tools: session.snapshots.agent.value?.tools || []});
   fillAgentSelect();
   if (kept) { promptSelect.value = kept.prompt; agentSelect.value = kept.agent; }
@@ -1608,11 +1697,14 @@ function initialize(data) {
     agentSelect.value = chosen ? session.setup.agent || "" : session.setup.agent || data.default_agent || "";
   }
   for (const checkbox of toolCheckboxes) checkbox.checked = (kept?.tools || session.settings?.tools || toolCheckboxes.map(c => c.value)).includes(checkbox.value);
-  toolsCheckbox.checked = toolCheckboxes.some(c => c.checked);
+  // The Tools switch has its own state: turned off, the tools stay ticked behind it.
+  toolsCheckbox.checked = kept ? kept.toolsOn : toolCheckboxes.some(c => c.checked);
+  for (const checkbox of toolCheckboxes) checkbox.disabled = !toolsCheckbox.checked;
   syncToolGroups();
   askApprovalCheckbox.checked = kept ? kept.approval : session.settings?.ask_approval ?? true;
   memoryCheckbox.checked = kept ? kept.memory : session.settings?.use_memory ?? true;
   goalsCheckbox.checked = goalsEnabled && (kept ? kept.goals : session.settings?.goals !== false);
+  projectFileCheckbox.checked = kept ? kept.projectFile !== false : session.settings?.project_file !== false;
   initialized = true;
   updateContextMeter(data.last_prompt_tokens || null);
   replaySession();
@@ -1637,7 +1729,7 @@ document.getElementById("hide-thinking").addEventListener("change", (e) => {
   try { localStorage.setItem("hideThinking", e.target.checked ? "1" : ""); } catch {}
 });
 
-for (const el of [memoryCheckbox, toolsCheckbox, goalsCheckbox, askApprovalCheckbox, ...toolCheckboxes]) {
+for (const el of [memoryCheckbox, toolsCheckbox, goalsCheckbox, askApprovalCheckbox, projectFileCheckbox, ...toolCheckboxes]) {
   el.addEventListener("change", saveSessionSettings);
 }
 exploreView.addEventListener("change", () => {
@@ -1771,6 +1863,7 @@ if (session.settings) {
   memoryCheckbox.checked = session.settings.use_memory !== false;
   goalsCheckbox.checked = goalsEnabled && session.settings.goals !== false;
   askApprovalCheckbox.checked = session.settings.ask_approval !== false;
+  projectFileCheckbox.checked = session.settings.project_file !== false;
   for (const checkbox of toolCheckboxes) checkbox.checked = (session.settings.tools || []).includes(checkbox.value);
   toolsCheckbox.checked = toolCheckboxes.some(c => c.checked);
   syncToolGroups();

@@ -136,6 +136,8 @@ test('fetch compatibility validates methods and JSON and maps sessions, state an
   assert.equal((await post('/sessions/continue', { id })).status, 200); assert.equal((await post('/sessions/continue', {})).status, 400);
   assert.equal((await fetch('/sessions/replay')).status, 404);
   for (const route of ['/reset', '/stop', '/project', '/explore', '/chat/preview']) assert.equal((await post(route, route === '/project' ? { path: '/workspace' } : turn)).status, 200);
+  assert.equal((await post('/library', { kind: 'prompt', name: 'mine', text: 'Be brief.' })).status, 200); assert.equal((await post('/library', { kind: 'prompt', name: 'mine', text: 'again' })).status, 409);
+  assert.deepEqual((await (await post('/library/delete', { kind: 'prompt', name: 'mine' })).json() as { prompts: unknown[] }).prompts, []);
   assert.equal((await post('/approve', { approved: true, id: 'expired' })).status, 404);
   assert.deepEqual(await (await post('/model', { text: '/model' })).json(), { current: { provider: backend.requestProvider(), model: backend.state.model } });
   assert.deepEqual(await (await post('/context', { contextLength: 4096 })).json(), { ok: true }); assert.equal(backend.state.contextLength, 4096);

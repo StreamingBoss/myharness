@@ -69,6 +69,7 @@ export class LegacyModelAdapter implements ModelAdapter {
   ready(): boolean { return true; }
   requestMetadata(input: ModelRequest): Record<string, unknown> { return this.port.requestMetadata?.(input) ?? {}; }
   inspectTokens(input: ModelRequest, signal?: AbortSignal, progress?: InspectionProgress): Promise<TokenInspection> { return this.port.inspectTokens?.(input, signal, progress) ?? Promise.resolve(unavailable(input.model, this.port.provider ?? 'ollama', 'This model adapter does not support token inspection.')); }
+  renderPrompt(input: ModelRequest, signal?: AbortSignal): Promise<string> | undefined { return this.port.renderPrompt?.(input, signal); }
   prepare(input: ModelRequest): Record<string, unknown> { return this.port.requestMetadata?.(input).wire_request as Record<string, unknown> ?? input as unknown as Record<string, unknown>; }
   async describe(model: string, signal?: AbortSignal): Promise<ModelDescription> {
     if (!this.port.request) throw new Error('Model adapter does not support inspection or compaction');

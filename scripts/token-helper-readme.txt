@@ -46,4 +46,4 @@ Settings (optional, as environment variables)
   MYHARNESS_TOKENIZER_MODELS  JSON map from an exact Ollama model ID to its GGUF
                               file, for Docker or remote Ollama
   MYHARNESS_WSL_MOUNT_ROOT    where WSL mounts Windows drives, default /mnt
-See TOKENIZATION.md in the MyHarness repository for details.
+Details: https://github.com/StreamingBoss/myharness/blob/main/TOKENIZATION.md

@@ -86,7 +86,8 @@ tokenizer setup, remote Gemini configuration, and exactness limits.
 
 The **Chat** pane shows answers and actions. **Internals** shows the API exchange
 and tool effects. **Explore** shows the pieces used to build a request, the model's
-Ollama template, and an illustrative Qwen prompt reconstruction. Hover over the
+Ollama template, and the final prompt: the exact text an Ollama model reads,
+built by Ollama with the model's own template. Hover over the
 controls for explanations.
 
 ## Run entirely in the browser
@@ -277,6 +278,12 @@ the transcript. Project `AGENTS.md`
 instructions refresh when resuming, successfully compacting or changing projects.
 Inspect Explore to see which instructions are actually in the request.
 
+**Add your own…**, the last entry of the System prompt and Agent lists, adds a
+system prompt or an agent of yours: paste the text or load a `.md` or `.txt`
+file. The harness keeps it for later sessions (in this browser for the Web
+edition, in `library/` for the Local edition). The **Project file** switch,
+next to **Show thinking**, leaves `AGENTS.md` out of the system message.
+
 Skills are `skills/<name>/SKILL.md` files in the harness or project folder.
 Enabling `use_skill` offers their names and short descriptions; the model can
 load the full instructions on demand. Typing `/` offers slash autocomplete, and
@@ -336,10 +343,10 @@ summarizes it. The runner restores the latest saved session. Use separate
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the core interface and HTTP endpoints.
 
 Configuration uses `MYHARNESS_MODEL`, `OLLAMA_URL`, `MYHARNESS_WORKSPACE`,
-`MYHARNESS_SESSIONS`, `MYHARNESS_SETTINGS`, `MYHARNESS_MCP`, `MYHARNESS_ROOT` and
-`MYHARNESS_PORT`. Defaults are `qwen3:8b`, `http://localhost:11434`, the saved
-project or `workspace/`, `sessions/`, `settings.json`, `mcp.json`, the current
-directory and port 5001.
+`MYHARNESS_SESSIONS`, `MYHARNESS_SETTINGS`, `MYHARNESS_MCP`, `MYHARNESS_LIBRARY`,
+`MYHARNESS_ROOT` and `MYHARNESS_PORT`. Defaults are `qwen3:8b`,
+`http://localhost:11434`, the saved project or `workspace/`, `sessions/`,
+`settings.json`, `mcp.json`, `library/`, the current directory and port 5001.
 
 ## Web search
 
@@ -565,8 +572,9 @@ MCP stdio servers also run with your permissions, and MCP tools can do whatever
 their server does; configure only servers you trust.
 
 SENT contains the actual model API payload. RECEIVED combines streamed content
-and thinking with the final statistics. The prompt reconstruction is illustrative,
-not a capture of Ollama's internal rendered text. Token estimates use character
+and thinking with the final statistics. The final prompt is built by Ollama in a
+separate render-only request, without generating; it is not a capture of the
+generation request itself, and other model services do not show theirs. Token estimates use character
 counts; the context meter uses Ollama's measured input count in real-model mode
 and a labelled demo estimate in scripted mode. Summaries are lossy.
 Displayed thinking is model-provided text, not a guarantee of its internal reasoning.

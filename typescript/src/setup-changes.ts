@@ -13,6 +13,8 @@ export interface TurnSetup {
   prompt: string;
   agent: string;
   tools: string[];
+  /** `false`: the project instructions file is left out of the system message. Absent in sessions saved before the switch existed: sent. */
+  project_file?: boolean;
 }
 
 export interface ModelSetup { provider: string; model: string }
@@ -29,6 +31,8 @@ export type SetupChange =
   | { what: 'context'; from: number; to: number; from_output?: number; to_output?: number; tokens: number; effect: 'trim' | 'compact' | null }
   | { what: 'prompt'; from: string; to: string; from_text?: string; to_text?: string }
   | { what: 'agent'; from: string; to: string; from_value?: Agent | null; to_value?: Agent | null }
+  /** The project instructions file (AGENTS.md) joins or leaves the system message. */
+  | { what: 'project_file'; from: boolean; to: boolean }
   | { what: 'tools'; off: string[]; on: string[] }
   /** Skills are offered through the use_skill tool: switching it off removes the skill list from every request. */
   | { what: 'skills'; from: boolean; to: boolean }
@@ -94,6 +98,7 @@ export function setupChanges(previous: TurnSetup, next: TurnSetup, memory: ChatM
   }
   if (previous.prompt !== next.prompt) changes.push({ what: 'prompt', from: previous.prompt, to: next.prompt });
   if (previous.agent !== next.agent) changes.push({ what: 'agent', from: previous.agent, to: next.agent });
+  if ((previous.project_file !== false) !== (next.project_file !== false)) changes.push({ what: 'project_file', from: previous.project_file !== false, to: next.project_file !== false });
   const before = new Set(previous.tools), after = new Set(next.tools);
   const off = previous.tools.filter(name => !after.has(name) && name !== SKILL_TOOL), on = next.tools.filter(name => !before.has(name) && name !== SKILL_TOOL);
   if (off.length || on.length) changes.push({ what: 'tools', off, on });
@@ -115,6 +120,7 @@ export function revertChange(setup: TurnSetup, change: SetupChange): TurnSetup {
     if (change.from_output !== undefined) result.max_output_tokens = change.from_output; else delete result.max_output_tokens;
   } else if (change.what === 'prompt') result.prompt = change.from;
   else if (change.what === 'agent') result.agent = change.from;
+  else if (change.what === 'project_file') { if (change.from) delete result.project_file; else result.project_file = false; }
   else if (change.what === 'thinking') { /* Memory, not setup: dropped thinking stays dropped. */ }
   else if (change.what === 'tools') result.tools = [...result.tools.filter(name => !change.on.includes(name)), ...change.off];
   else if (change.from) { if (!result.tools.includes(SKILL_TOOL)) result.tools.push(SKILL_TOOL); }
@@ -128,5 +134,5 @@ export function isTurnSetup(value: unknown): value is TurnSetup {
   const setup = value as Record<string, unknown>;
   return typeof setup.provider === 'string' && typeof setup.model === 'string' && Number.isSafeInteger(setup.context_length)
     && (setup.max_output_tokens === undefined || Number.isSafeInteger(setup.max_output_tokens))
-    && typeof setup.prompt === 'string' && typeof setup.agent === 'string' && Array.isArray(setup.tools) && setup.tools.every(name => typeof name === 'string');
+    && typeof setup.prompt === 'string' && typeof setup.agent === 'string' && (setup.project_file === undefined || typeof setup.project_file === 'boolean') && Array.isArray(setup.tools) && setup.tools.every(name => typeof name === 'string');
 }

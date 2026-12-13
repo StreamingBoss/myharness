@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { homedir } from 'node:os';
-import { readFile, writeFile, rename, rm } from 'node:fs/promises';
+import { readFile, writeFile, rename, rm, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { Harness, BackendError, type HarnessOptions as SharedOptions } from '../harness.js';
 import { Catalog } from './catalog.js';
@@ -15,7 +15,8 @@ import { json } from '../format.js';
 import { webSearch } from '../websearch.js';
 export { BackendError } from '../harness.js';
 export type { TurnAction, HarnessState, ModelPort } from '../harness.js';
-export type HarnessOptions = Omit<SharedOptions, 'runtime' | 'saveHarnessSettings'> & { /** MCP configuration file; never read from the project folder. */ mcpConfigFile?: string };
+export type HarnessOptions = Omit<SharedOptions, 'runtime' | 'saveHarnessSettings'> & { /** MCP configuration file; never read from the project folder. */ mcpConfigFile?: string;
+  /** Folder of the system prompts and agents the user adds (prompts/<name>.md, agents/<name>.md). Without it, none can be added. */ libraryFolder?: string };
 
 /** Node capabilities for the shared backend; no UI or Worker dependencies. */
 export class NodeHarness extends Harness {
@@ -24,7 +25,13 @@ export class NodeHarness extends Harness {
       name: 'Node', supportedTools: TOOL_NAMES,
       capabilities: { workspace: 'local filesystem', commands: true, web_search: 'DuckDuckGo (no key)', persistence: 'session JSON files' },
       workspace: folder => new WorkspaceAdapter(folder),
-      catalog: workspace => new Catalog(options.projectRoot ?? process.cwd(), workspace as WorkspaceAdapter),
+      catalog: workspace => new Catalog(options.projectRoot ?? process.cwd(), workspace as WorkspaceAdapter, options.libraryFolder),
+      ...(options.libraryFolder ? { async saveOwn(kind, name, text) {
+        const folder = path.join(options.libraryFolder!, `${kind}s`), file = path.join(folder, `${name}.md`);
+        if (text === null) { await rm(file, { force: true }); return; }
+        await mkdir(folder, { recursive: true });
+        await writeFile(file, text);
+      } } : {}),
       resolveProject(raw) {
         if (/^.:/.test(raw)) throw new BackendError('use a WSL path: C:\\code\\x is /mnt/c/code/x');
         return path.resolve(raw.replace(/^~(?=\/|$)/, homedir()));

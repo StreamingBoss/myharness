@@ -9,11 +9,12 @@ export { skillsSection, skillContext } from '../catalog.js';
 export type { Agent, Skill, Snapshots } from '../catalog.js';
 
 export class Catalog {
-  constructor(readonly root: string, readonly workspace: WorkspaceAdapter) {}
+  /** `library`: the folder of the user's own prompts/ and agents/, when the runtime keeps one. */
+  constructor(readonly root: string, readonly workspace: WorkspaceAdapter, readonly library = '') {}
 
   agents(): Record<string, Agent> {
     const result: Record<string, Agent> = {};
-    for (const [folder, source] of [[path.join(this.root, 'agents'), 'harness'], [path.join(this.workspace.root, 'agents'), 'project']]) {
+    for (const [folder, source] of [[path.join(this.root, 'agents'), 'harness'], ...(this.library ? [[path.join(this.library, 'agents'), 'user']] : []), [path.join(this.workspace.root, 'agents'), 'project']]) {
       for (const file of this.files(folder!)) {
         if (!file.endsWith('.md')) continue;
         const text = readFileSync(path.join(folder!, file), 'utf8').replaceAll('\r\n', '\n');
@@ -26,8 +27,12 @@ export class Catalog {
   }
 
   prompts(): Record<string, string> {
-    const directory = path.join(this.root, 'prompts');
-    return Object.fromEntries(this.files(directory).filter(file => file.endsWith('.md')).map(file => [path.basename(file, '.md'), readFileSync(path.join(directory, file), 'utf8')]));
+    return Object.fromEntries([path.join(this.root, 'prompts'), ...(this.library ? [path.join(this.library, 'prompts')] : [])].flatMap(directory =>
+      this.files(directory).filter(file => file.endsWith('.md')).map(file => [path.basename(file, '.md'), readFileSync(path.join(directory, file), 'utf8')])));
+  }
+
+  ownPrompts(): string[] {
+    return this.library ? this.files(path.join(this.library, 'prompts')).filter(file => file.endsWith('.md')).map(file => path.basename(file, '.md')) : [];
   }
 
   skills(): Record<string, Skill> {
