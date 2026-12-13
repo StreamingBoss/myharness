@@ -101,7 +101,7 @@ export function createHarnessServer(harness: NodeHarness, options: { projectRoot
       if (request.method === 'POST' && route === '/mcp/preview') { send(response, 200, await harness.previewMcp(await body(request))); return; }
       if (request.method === 'POST' && route === '/mcp/add') { send(response, 200, await harness.addMcp(await body(request))); return; }
       if (request.method === 'POST' && route === '/mcp/reload') { send(response, 200, await harness.reloadMcp()); return; }
-      if (request.method === 'POST' && route === '/reset') { await harness.reset(); send(response, 200, { memory: harness.memoryText() }); return; }
+      if (request.method === 'POST' && route === '/reset') { await harness.reset((await body(request)).clear === true); send(response, 200, { memory: harness.memoryText() }); return; }
       if (request.method === 'POST' && route === '/stop') { harness.stop(); send(response, 200, { ok: true }); return; }
       if (request.method === 'POST' && route === '/approve') {
         const value = await body(request);

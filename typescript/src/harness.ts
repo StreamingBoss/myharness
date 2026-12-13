@@ -491,11 +491,12 @@ export class Harness implements TurnHost {
     try { return structuredClone(this.sessions.validate(source.record)); }
     catch { throw new BackendError('Choose a valid myharness session JSON export.'); }
   }
-  async reset(): Promise<void> {
+  /** Empties the memory. `/clear` (`clear`) records it as a cleared conversation: the page then starts over, the session keeps its history. */
+  async reset(clear = false): Promise<void> {
     this.idle('resetting memory');
     this.state.memory.length = 0; this.state.lastPromptTokens = 0;
     this.session.setup = { agent: '', prompt: '' }; this.session.snapshots = {}; delete this.session.last_turn;
-    this.recordEvent({ type: 'reset', reason: 'memory reset', memory: this.memoryText() });
+    this.recordEvent({ type: 'reset', reason: clear ? 'conversation cleared' : 'memory reset', memory: this.memoryText() });
     await this.saveSession();
   }
   stop(reason = 'stopped by the user'): void {

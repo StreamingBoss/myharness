@@ -99,3 +99,50 @@ test('a system prompt and agent set to none stay none after a redraw and a reloa
   assert.deepEqual(await choices(), ['', '', false]);
   assert.deepEqual(errors, []);
 });
+
+// /clear starts over in the same session: memory and panels are emptied, the saved session keeps what came before and a
+// reload shows the conversation from /clear on. New conversation opens another session with the same choices.
+test('/clear empties the conversation but keeps its history saved, and New conversation keeps the choices', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'myharness-clear-')); t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, 'agents'));
+  await writeFile(path.join(root, 'agents/pirate.md'), 'You are a pirate.');
+  const sent: number[] = [];
+  const harness = new NodeHarness({ workspace: root, projectRoot: root, model: 'qwen3:8b', contextLength: 32768, sessions: new SessionStore(path.join(root, 'sessions')), ollama: {
+    async *streamChat(payload: ModelRequest) {
+      sent.push(payload.messages.filter(message => message.role === 'user').length);
+      yield JSON.stringify({ message: { content: 'answer ' + sent.length }, done: true });
+    }, async request() { return {}; },
+  } });
+  await harness.initialize(); t.after(() => harness.close());
+  const server = createHarnessServer(harness); await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => server.close());
+  const address = server.address(); assert.ok(address && typeof address !== 'string');
+  const browser = await chromium.launch({ executablePath: process.env.MYHARNESS_TEST_CHROMIUM ?? chromium.executablePath(), headless: true, args: ['--no-sandbox'] }); t.after(() => browser.close());
+  const page = await browser.newPage(); const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const ready = () => page.waitForFunction(() => document.querySelectorAll('.tool-checkbox').length > 0);
+  const send = async (text: string) => { await page.locator('#input').fill(text); await page.locator('#send').click(); };
+  await page.goto(`http://127.0.0.1:${address.port}`); await ready();
+  await page.locator('#agent').selectOption('');
+  await send('first'); await page.locator('#messages').getByText('answer 1', { exact: true }).waitFor();
+  const id = harness.activeSessionRecord().id;
+
+  await send('/clear'); await page.locator('#messages .reset-divider', { hasText: '— conversation cleared —' }).waitFor();
+  assert.equal(await page.locator('#messages').innerText(), '— conversation cleared —');
+  assert.equal(harness.activeSessionRecord().id, id); assert.equal(harness.memoryText(), '[]');
+  // The next message starts from an empty memory; the saved session still holds the first one.
+  await send('second'); await page.locator('#messages').getByText('answer 2', { exact: true }).waitFor();
+  assert.deepEqual(sent, [1, 1]);
+  const events = harness.activeSessionRecord().events;
+  assert.deepEqual(events.filter(event => event.type === 'chat_user').map(event => event.content), ['first', 'second']);
+  assert.ok(events.some(event => event.type === 'reset' && event.reason === 'conversation cleared'));
+  await page.reload(); await ready();
+  assert.match(await page.locator('#messages').innerText(), /^— conversation cleared —\nsecond\n/);
+
+  // New conversation: a new session, the agent still none; the previous one stays in the list.
+  assert.equal(await page.locator('#clear').innerText(), 'New conversation');
+  await page.locator('#clear').click(); await page.locator('#clear-yes').click();
+  await page.waitForFunction(previous => (document.getElementById('session-select') as HTMLSelectElement).value !== previous, id);
+  await ready();
+  assert.equal(await page.locator('#agent').inputValue(), ''); assert.equal(await page.locator('#messages').innerText(), '');
+  assert.equal(await page.locator('#session-select option').count(), 2);
+  assert.deepEqual(errors, []);
+});

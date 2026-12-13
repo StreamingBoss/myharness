@@ -328,7 +328,11 @@ as `sk-…a1b2`, `…` under 16 characters; never a whole key) and `hidden_provi
 `auto-reconnect` entry is moved into the keychain once, at opening. `/model` is parsed by
 `model-command.ts` (`/model`, `/model <name>`, `/model <name>:<provider>`, the suffix read only
 when it names a provider so `qwen3:8b` stays whole) and run by `BrowserHarness.modelCommand`
-through the page route `POST /model`; the Node edition answers it in the page without a request. New Session reuses the connected
+through the page route `POST /model`; the Node edition answers it in the page without a request. `/clear` is `POST /reset` with
+`{ clear: true }`: the same `reset` event, with the reason `conversation cleared`, which the page uses to show the session
+from its last `/clear` on (older versions read it as a memory reset). The page keeps the system prompt, agent and switches
+across a redraw of the open session and carries them into New conversation; each message also saves the system prompt and
+agent in `session.settings`, even with Memory off. New Session reuses the connected
 model with the budgets; with no model connected it creates a session without contacting
 any model service. The page
 must not contact a model service before the user chooses one (a saved

@@ -299,7 +299,7 @@ function replaySessionEvent(event) {
   else if (event.type === "mcp_prompt") addDivider(t("used MCP prompt {name} from {server}", { name: event.name, server: event.server }));
   else if (event.type === "context") handleContextEvent(event);
   else if (event.type === "project_instructions") addDivider(event.changed ? t("— project instructions refreshed (changed) —") : t("— project instructions refreshed —"));
-  else if (event.type === "reset") addDivider(t("— memory reset —"));
+  else if (event.type === "reset") addDivider(event.reason === CLEARED ? t("— conversation cleared —") : t("— memory reset —"));
   else if (event.type === "setup_changed") addSetupDivider(event);
   else if (event.type === "guard") renderGuardEvent(event);
   else if (event.type === "stopped") { printBlock(t("STOPPED"), formatFailure(event.failure, event.reason)); addDivider(formatFailure(event.failure, event.reason)); }
@@ -367,6 +367,8 @@ function createReplayer() {
 }
 
 function replaySession(events = sessionEvents, header = initialTerminal) {
+  // The open session is shown from its last /clear on; the step-by-step replay shows everything.
+  if (events === sessionEvents) { const last = events.findLastIndex(event => event.type === "reset" && event.reason === CLEARED); if (last >= 0) events = events.slice(last); }
   messagesEl.replaceChildren();
   terminalEl.textContent = header;
   requestView.reset();
@@ -464,6 +466,7 @@ async function sendMessage() {
   input.value = "";
   fitInput();
   if (/^\/model(\s|$)/.test(text)) { await modelCommand(text); return; }
+  if (/^\/clear$/.test(text)) { await clearCommand(); return; }
   if (turnRunning) { queuedMessages.push(text); showQueue(); return; }
   if (!(await confirmSetupChanges(text))) return;
   let next = text;
@@ -492,6 +495,11 @@ async function modelCommand(text) {
       addDivider(t("— Several models match “{name}”: {models}. Write more of the name, or add :provider. —", { name: result.query, models: names }));
     }
   } catch (error) { addDivider(displayError(error)); }
+}
+
+function currentChoices() {
+  return { prompt: promptSelect.value, agent: agentSelect.value, tools: toolCheckboxes.filter(c => c.checked).map(c => c.value),
+    memory: memoryCheckbox.checked, approval: askApprovalCheckbox.checked, goals: goalsCheckbox.checked };
 }
 
 // What the next message is sent with. The backend compares it with the previous message's setup.
@@ -1396,16 +1404,31 @@ async function resetMemory(dividerText) {
   refreshExplorer();
 }
 
-async function clearConversation() {
-  const resp = await backendFetch(api("/reset"), { method: "POST" });
-  memoryEl.textContent = (await resp.json()).memory;
+// "/clear" empties the memory and the panels, as in a new session, but stays in this session: the saved session keeps
+// what came before, and a reload shows the conversation from the last /clear on.
+async function clearCommand() {
+  try {
+    const resp = await backendFetch(api("/reset"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clear: true }) });
+    const data = await resp.json();
+    if (!resp.ok) throw responseError(data);
+    memoryEl.textContent = data.memory;
+  } catch (error) { addDivider(displayError(error)); return; }
   updateContextMeter(null);
   messagesEl.replaceChildren();
   terminalEl.textContent = initialTerminal;
   requestView.reset();
+  addDivider(t("— conversation cleared —"));
   setControlsDisabled(false);
   refreshExplorer();
   input.focus();
+}
+const CLEARED = "conversation cleared";
+
+// "New conversation" opens a new session with the current choices; they are carried over the page's redraw or reload.
+const CARRY = "myharness-carry-choices";
+function startNewConversation() {
+  sessionStorage.setItem(CARRY, JSON.stringify(currentChoices()));
+  document.getElementById("new-session").click();
 }
 
 // Tool families are identified by their English name; only the label shown is translated.
@@ -1544,10 +1567,10 @@ function initialize(data) {
     : t("The harness runs on this computer. It uses your files, can run commands, and reads API keys from the environment.");
   // A redraw of the open session (after a model or context change) keeps the choices made since its last message:
   // they are only recorded when the next message is sent.
-  const kept = initialized && session.id && data.session?.id === session.id ? {
-    prompt: promptSelect.value, agent: agentSelect.value, tools: toolCheckboxes.filter(c => c.checked).map(c => c.value),
-    memory: memoryCheckbox.checked, approval: askApprovalCheckbox.checked, goals: goalsCheckbox.checked,
-  } : null;
+  // A new conversation carries the choices of the one it replaces.
+  const carried = sessionStorage.getItem(CARRY); sessionStorage.removeItem(CARRY);
+  const kept = initialized && session.id && data.session?.id === session.id ? currentChoices()
+    : carried && data.session?.id !== session.id ? JSON.parse(carried) : null;
   session = data.session || {};
   orchestrationPanel.initialize(data);
   sessionEvents = session.events || [];
@@ -1770,7 +1793,7 @@ stopBtn.addEventListener("click", () => {
 const confirmClear = document.getElementById("confirm-clear");
 clearBtn.addEventListener("click", () => { confirmClear.hidden = false; document.getElementById("clear-cancel").focus(); });
 document.getElementById("clear-cancel").addEventListener("click", () => { confirmClear.hidden = true; clearBtn.focus(); });
-document.getElementById("clear-yes").addEventListener("click", () => { confirmClear.hidden = true; clearConversation(); });
+document.getElementById("clear-yes").addEventListener("click", () => { confirmClear.hidden = true; startNewConversation(); });
 resetBtn.addEventListener("click", () => resetMemory(t("— memory reset —")));
 memoryCheckbox.addEventListener("change", () => {
   compactBtn.disabled = !memoryCheckbox.checked;

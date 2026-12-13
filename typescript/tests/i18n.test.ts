@@ -44,7 +44,7 @@ test('the key list reads markup, rich text and literal t() and tn() calls, and r
   const { keys, problems } = await extractKeys();
   assert.deepEqual(problems, []);
   assert.match(keys.get('Send')!.where!, /<button id="send">/);
-  assert.ok(keys.has('<strong>Clear this conversation?</strong> Its messages are removed from memory and from the screen. This cannot be undone.'));
+  assert.ok(keys.has('<strong>Start a new conversation?</strong> A new, empty session starts with the same model, system prompt, agent and switches. This conversation stays saved in the Sessions list.'));
   assert.ok(keys.has('This page could not reach Ollama at <code></code>. Ollama only answers websites it was told to allow. Quit Ollama if it is running, start it with this page allowed, then try again:'));
   assert.equal(keys.get('{count} tools')!.one, '{count} tool');
   assert.ok(keys.has('The model or service could not be reached.'), 'error explanations are listed');

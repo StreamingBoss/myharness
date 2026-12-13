@@ -132,6 +132,13 @@ and `/model name:provider` asks that provider, for example
 provider comes first. `/model` alone shows the current model. Like a change in
 the menu, the next message records it.
 
+`/clear` empties the model's memory and the chat, Log and request panels, as in
+a new session, but stays in the same session: the saved session keeps what came
+before (the step-by-step replay shows it), and a reload shows the conversation
+from the last `/clear` on. **New conversation**, under the message box, opens a
+new session with the same model, system prompt, agent and switches instead; the
+previous one stays in the Sessions list.
+
 The menu is a view of backend state: `bootstrap` reports `model_connected`,
 `providers` (masked keys and model lists) and `hidden_providers`. The scripted
 demo model is no longer offered; sessions saved with it remain readable.
