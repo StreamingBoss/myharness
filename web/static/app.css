@@ -260,6 +260,18 @@
   #mcp-reload, #mcp-find { margin-left: 8px; }
   #mcp-registry { width: min(900px, 92vw); max-height: 85vh; background: var(--bg); color: var(--fg); border: 1px solid var(--border-strong); border-radius: 6px; padding: 14px; }
   #mcp-registry::backdrop { background: var(--backdrop); }
+  #own-entry { width: min(720px, 92vw); max-height: 85vh; background: var(--bg); color: var(--fg); border: 1px solid var(--border-strong); border-radius: 6px; padding: 14px; font-size: 13px; }
+  #own-entry::backdrop { background: var(--backdrop); }
+  #own-entry form { display: flex; flex-direction: column; gap: 6px; }
+  #own-entry textarea { width: 100%; box-sizing: border-box; resize: vertical; font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 12px; }
+  #own-entry input[type=text] { font: inherit; padding: 4px 6px; }
+  #own-entry-title { font-size: 14px; }
+  #own-entry .note { margin: 0; }
+  #own-entry .buttons { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+  #own-entry #own-entry-load { margin-right: auto; }
+  #own-entry-error { margin: 0; color: var(--danger); }
+  #own-entry-list { margin: 4px 0 0; padding: 0; list-style: none; }
+  #own-entry-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0; }
   #mcp-registry form { display: flex; gap: 8px; margin-bottom: 8px; }
   #mcp-registry input[type=search] { flex: 1; }
   .registry-note { font-size: 12px; color: var(--fg-muted); margin: 4px 0 10px; }
@@ -649,6 +661,7 @@ html, body { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { #model-chip.disconnected { animation: none; } }
 button.chip { cursor: pointer; font: inherit; font-size: 13px; }
 #connect-card button.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; font-weight: 600; }
+#own-entry button.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; font-weight: 600; }
 #connect-status { color: var(--warn-alt); white-space: pre-wrap; }
 #connect-status:empty { display: none; }
 #connect-dismiss { margin-left: auto; background: none; border: 0; padding: 0; color: var(--link); text-decoration: underline; height: auto; }

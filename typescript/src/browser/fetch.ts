@@ -56,6 +56,8 @@ export function browserFetch(client: WorkerClient) {
         else if (route === '/sessions/continue') action = 'continueSession';
         else if (['/reset', '/stop', '/approve', '/explore', '/project', '/tokenize', '/vocabulary'].includes(route)) action = route.slice(1);
         else if (route === '/chat/preview') action = 'previewTurn';
+        else if (route === '/library') action = 'addOwn';
+        else if (route === '/library/delete') action = 'deleteOwn';
         else if (route === '/model') action = 'modelCommand';
         else if (route === '/context') action = 'setContextLength';
         else if (route === '/mcp/add') action = 'addMcp';

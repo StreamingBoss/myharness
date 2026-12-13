@@ -18,19 +18,19 @@ export interface SessionRecord {
   workspace: string;
   memory: ChatMessage[];
   last_prompt_tokens: number;
-  setup: { agent: string; prompt: string };
+  setup: { agent: string; prompt: string; project_file?: boolean };
   snapshots: Snapshots;
   missing_workspace?: boolean;
   project_instructions: [string, string] | null;
   events: Record<string, unknown>[];
   /** The switches, tools, system prompt and agent of the last message, kept even when Memory was off. */
-  settings: { use_memory: boolean; tools: string[]; ask_approval: boolean; goals?: boolean; prompt?: string; agent?: string };
+  settings: { use_memory: boolean; tools: string[]; ask_approval: boolean; goals?: boolean; prompt?: string; agent?: string; project_file?: boolean };
   /** What the last request with memory was sent with: the next message records what changed since (`setup_changed`). */
   last_turn?: TurnSetup;
   /** Optional durable autonomous-work state. Older exports deliberately omit it. */
   orchestration?: { goal?: GoalRecord; children?: ChildSummary[] };
   parent_session_id?: string;
-  child_task?: { task: string; timeout_ms: number; tools: string[]; agent: string; prompt: string };
+  child_task?: { task: string; timeout_ms: number; tools: string[]; agent: string; prompt: string; project_file?: boolean };
 }
 
 export interface GoalRecord {

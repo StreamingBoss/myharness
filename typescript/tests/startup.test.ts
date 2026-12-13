@@ -22,7 +22,7 @@ test('startup reads settings and model metadata, restores sessions, and starts a
   await rm(path.join(root, 'sessions'), { recursive: true });
   await writeFile(path.join(root, 'settings.json'), JSON.stringify({ project: path.join(root, 'gone') }));
   const missing = await loadHarness(env); assert.equal(missing.state.workspace, path.join(root, 'workspace'));
-  await loadHarness({ ...env, MYHARNESS_WORKSPACE: path.join(root, 'workspace'), MYHARNESS_SETTINGS: path.join(root, 'other.json'), MYHARNESS_SESSIONS: path.join(root, 'other-sessions') });
+  await loadHarness({ ...env, MYHARNESS_WORKSPACE: path.join(root, 'workspace'), MYHARNESS_SETTINGS: path.join(root, 'other.json'), MYHARNESS_SESSIONS: path.join(root, 'other-sessions'), MYHARNESS_LIBRARY: path.join(root, 'other-library') });
   const old = { ...process.env };
   try {
     Object.assign(process.env, { MYHARNESS_ROOT: root, MYHARNESS_PORT: '0' });
