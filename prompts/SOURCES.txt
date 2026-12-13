@@ -10,4 +10,10 @@ cursor.md                                 <- Cursor/cursor.md
 openai-codex-gpt-5.5.md                   <- OpenAI/Codex/gpt-5.5.md
 anthropic-claude-opus-4.6-no-tools.md     <- Anthropic/claude-opus-4.6-no-tools.md
 
+anthropic-claude-sonnet-5.md is not a leak: it is the system prompt Anthropic published for Claude Sonnet 5
+(version of 2026-11-09), copied unchanged from the same repository:
+
+anthropic-claude-sonnet-5.md              <- Anthropic/official/2026-11-09-claude-sonnet-5.md
+
 Add more by dropping any .md file in this folder: it appears in the "System prompt" list after a page reload.
+In the interface, "Add your own…" at the end of that list adds one without touching this folder.

@@ -64,6 +64,8 @@ export class WorkerHost {
         case 'tokenizationProgress': value = await backend.tokenizationProgress(); break;
         case 'tokenize': value = await backend.tokenize(payload.event_index as number, typeof payload.session_id === 'string' ? payload.session_id : undefined); break;
         case 'vocabulary': value = await backend.vocabulary(payload); break;
+        case 'addOwn': value = await backend.addOwn(payload); break;
+        case 'deleteOwn': value = await backend.deleteOwn(payload); break;
         case 'previewTurn': value = { changes: backend.previewTurn(turnAction(payload, false)) }; break;
         case 'explore': value = await backend.explore(turnAction(payload, false), payload.describe_model !== false, payload.render_prompt === true); break;
         case 'importProject': value = await backend.importProject(payload); break;

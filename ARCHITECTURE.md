@@ -124,6 +124,7 @@ The existing static UI renders events; it does not advance the agent loop.
 | Inspect instructions/tools/template | `POST /explore` |
 | MCP server status; add entries; reload configuration | `GET /mcp`, `POST /mcp/add`, `POST /mcp/reload` |
 | Search an MCP registry; preview a remote server | `GET /mcp/registry?search=&cursor=&source=github\|official`, `POST /mcp/preview` |
+| Add or delete a system prompt or agent of the user's own | `POST /library` with `kind` (`prompt` or `agent`), `name` and `text`; `POST /library/delete` with `kind` and `name` |
 | Choose/browse project | `POST /project`, `GET /browse` |
 | List/create sessions | `GET` / `POST /sessions` |
 | Inspect; rename or change settings of the active session | `GET` / `PATCH /sessions/<id>` |

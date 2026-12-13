@@ -119,6 +119,8 @@ export function createHarnessServer(harness: NodeHarness, options: { projectRoot
         const value = await body(request);
         send(response, 200, await harness.tokenize(value.event_index as number, typeof value.session_id === 'string' ? value.session_id : undefined)); return;
       }
+      if (request.method === 'POST' && route === '/library') { send(response, 200, await harness.addOwn(await body(request))); return; }
+      if (request.method === 'POST' && route === '/library/delete') { send(response, 200, await harness.deleteOwn(await body(request))); return; }
       if (request.method === 'POST' && route === '/chat/preview') { send(response, 200, { changes: harness.previewTurn(action(await body(request), false)) }); return; }
       if (request.method === 'POST' && route === '/explore') { const value = await body(request); send(response, 200, await harness.explore(action(value, false), value.describe_model !== false, value.render_prompt === true)); return; }
       if (request.method === 'POST' && route === '/project') {

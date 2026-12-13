@@ -90,7 +90,7 @@ function undoSetupChanges(session: SessionRecord, later: EventRecord[]): Session
   // An imported session is untrusted: a change it cannot undo leaves no setup to continue from.
   if (!isTurnSetup(setup)) throw new Error('This session cannot be continued from this step.');
   Object.assign(session, { provider: setup.provider as Provider, model: setup.model, context_length: setup.context_length, last_turn: setup,
-    setup: { prompt: setup.prompt, agent: setup.agent }, settings: { ...session.settings, tools: [...setup.tools] } });
+    setup: { prompt: setup.prompt, agent: setup.agent, ...(setup.project_file === false ? { project_file: false } : {}) }, settings: { ...session.settings, tools: [...setup.tools], project_file: setup.project_file !== false } });
   if (setup.max_output_tokens !== undefined) session.max_output_tokens = setup.max_output_tokens; else delete session.max_output_tokens;
   return session;
 }
