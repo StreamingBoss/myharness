@@ -1,4 +1,4 @@
-import { DiagnosticError, failureDetails, serviceError } from './failure.js';
+import { DiagnosticError, failureDetails, serviceError, streamError } from './failure.js';
 import type { ChatMessage, ModelRequest, ToolCall } from './core.js';
 import type { FetchLike, FetchResponse } from './ollama.js';
 import { contextWindow, validateCalls, type ModelAdapter, type ModelDescription, type ModelEvent, type ModelOption, type ModelResult, type ModelUsage } from './model.js';
@@ -162,7 +162,7 @@ export class ChatCompletionsAdapter implements ModelAdapter {
     const calls = new Map<number, { id: string; name: string; arguments: string }>(), details: Data[] = [];
     let content = '', reasoning = '', finish = '', usage: unknown;
     for await (const event of readSSE(response)) {
-      if (event.error) throw new Error(`${this.provider} generation failed; no tools were executed.`);
+      if (event.error) throw streamError(this.provider, event, this.apiKey);
       const choice = list(event.choices)[0] ?? {}, delta = object(choice.delta), parts = contentParts(delta.content);
       const part = parts.content, thought = text(delta.reasoning) + parts.thinking;
       content += part; reasoning += thought;

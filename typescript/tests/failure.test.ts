@@ -5,7 +5,7 @@ import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Script } from 'node:vm';
-import { DiagnosticError, failureDetails, failureText } from '../src/failure.js';
+import { DiagnosticError, failureDetails, failureText, presentFailure, streamError } from '../src/failure.js';
 import { english } from '../src/text.js';
 import { BackendError } from '../src/harness.js';
 import { NodeHarness } from '../src/node/harness.js';
@@ -127,4 +127,24 @@ test('a non-Error persistence rejection records a harness failure and settles th
   const stopped = events.find(event => event.type === 'stopped')!;
   assert.equal(stopped.reason, 'Turn failed: storage unavailable'); assert.equal((stopped.failure as { source: string }).source, 'harness');
   await harness.newSession(); await harness.close();
+});
+
+test('a stream error keeps the service explanation without the API key', () => {
+  const key = 'AIzaSecretKey123';
+  const failed = streamError('gemini', { event_type: 'error', error: { message: `Bad\nthought ${key} signature` } }, key);
+  assert.equal(failed.message, 'gemini generation failed; no tools were executed.');
+  assert.equal(failed.response.status, 200);
+  assert.equal(failed.response.says, 'Bad thought [API key] signature');
+  assert.ok(!failed.response.body?.includes(key));
+  const shown = presentFailure(failureDetails(failed), 'x');
+  assert.match(shown, /reported an error while writing its answer/);
+  assert.match(shown, /The service says: Bad thought \[API key\] signature/);
+  assert.doesNotMatch(shown, /length limit/);
+  assert.equal(streamError('p', { error: 'plain text' }).response.says, 'plain text');
+  assert.equal(streamError('p', { message: 'top' }, 'short').response.says, 'top');
+  assert.equal(streamError('p', { response: { error: { message: 'from response' } } }).response.says, 'from response');
+  assert.equal(streamError('p', { interaction: { error: { message: 'from interaction' } } }).response.says, 'from interaction');
+  assert.equal(streamError('p', { error: { message: 'x'.repeat(500) } }).response.says?.length, 400);
+  assert.equal('says' in streamError('p', { error: { code: 3 }, response: null }).response, false);
+  assert.equal('says' in streamError('p', { error: '   ' }).response, false);
 });
