@@ -275,7 +275,10 @@
     font-size: 12px;
     color: var(--fg-faint);
     margin: 12px 0;
+    white-space: pre-line;
   }
+  /* The service's raw answer can be one long line: it wraps instead of running off the pane. */
+  .reset-divider pre { white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }
 
   #terminal .sent { color: var(--sent); }
   #terminal .received { color: var(--ok); }

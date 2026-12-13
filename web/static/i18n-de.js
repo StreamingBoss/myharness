@@ -98,6 +98,7 @@ MyHarnessI18n.add({
   "Choose additional persona instructions and its suggested tools. You can change it during a conversation: your next message records the change.": "Wähle zusätzliche Persona-Anweisungen und die dazu vorgeschlagenen Tools. Du kannst den Agenten auch während einer Unterhaltung wechseln: Deine nächste Nachricht hält die Änderung fest.",
   "Choose an existing folder that this computer can access.": "Wähle einen vorhandenen Ordner, auf den dieser Rechner zugreifen kann.",
   "Choose an exported session JSON file to restore its conversation, memory and project workspace path.": "Wähle eine exportierte Session-JSON-Datei, um Unterhaltung, Gedächtnis und Pfad des Projekt-Arbeitsbereichs wiederherzustellen.",
+  "Choose another model: click the model badge at the top of the page. If the service names a replacement, choose that one.": "Wähle ein anderes Modell: Klicke auf das Modell-Badge oben auf der Seite. Nennt der Dienst einen Ersatz, wähle diesen.",
   "Choose the base system instructions sent with every model request. You can change it during a conversation: your next message records the change.": "Wähle die grundlegenden Systemanweisungen, die mit jeder Modellanfrage gesendet werden. Du kannst sie auch während einer Unterhaltung ändern: Deine nächste Nachricht hält die Änderung fest.",
   "Choose the correct project folder, then ask the model to use a file inside that folder.": "Wähle den richtigen Projektordner und bitte das Modell dann, eine Datei in diesem Ordner zu verwenden.",
   "Choose which model request of this session to read. The newest is shown by default.": "Wähle, welche Modellanfrage dieser Session du lesen willst. Standardmäßig wird die neueste angezeigt.",
@@ -534,6 +535,7 @@ MyHarnessI18n.add({
   "The model or service needs a valid access key.": "Das Modell oder der Dienst braucht einen gültigen Zugangsschlüssel.",
   "The model remembers nothing between requests. Checked: the harness keeps the conversation (the messages list at the bottom) and re-sends ALL of it with every request, which is why the 'in' token count grows each turn. Unchecked: only your new message is sent and nothing is kept, so the model can't refer to earlier messages.": "Das Modell merkt sich zwischen Anfragen nichts. Angehakt: Der Harness behält die Unterhaltung (die Nachrichtenliste unten) und sendet sie mit jeder Anfrage KOMPLETT erneut, deshalb wächst die „in“-Token-Zahl mit jedem Durchgang. Nicht angehakt: Nur deine neue Nachricht wird gesendet und nichts behalten, daher kann sich das Modell nicht auf frühere Nachrichten beziehen.",
   "The model service could not complete this action.": "Der Modelldienst konnte diese Aktion nicht ausführen.",
+  "The model service did not accept the selected model.": "Der Modelldienst hat das ausgewählte Modell nicht akzeptiert.",
   "The model service has reached a usage limit.": "Der Modelldienst hat ein Nutzungslimit erreicht.",
   "The model service refused this request.": "Der Modelldienst hat diese Anfrage abgelehnt.",
   "The model service says this account has no credits left.": "Laut Modelldienst hat dieses Konto kein Guthaben mehr.",
@@ -554,6 +556,7 @@ MyHarnessI18n.add({
   "The same content as is sent to the model, reformatted for reading (the transmitted JSON is compact). Nothing is summarised, reordered or hidden. The id and tool_call_id fields match a tool result to its call. Added this turn is purple: the harness sends it. The response below, what comes back from the model, is blue.": "Derselbe Inhalt, der an das Modell gesendet wird, zum Lesen neu formatiert (das übertragene JSON ist kompakt). Nichts ist zusammengefasst, umsortiert oder ausgeblendet. Die Felder id und tool_call_id ordnen ein Tool-Ergebnis seinem Aufruf zu. In diesem Durchgang Hinzugekommenes ist lila: Der Harness sendet es. Die Antwort unten, also was vom Modell zurückkommt, ist blau.",
   "The selected model or service could not be found.": "Das ausgewählte Modell bzw. der Dienst wurde nicht gefunden.",
   "The selected project folder could not be opened.": "Der ausgewählte Projektordner konnte nicht geöffnet werden.",
+  "The service says: {text}": "Der Dienst meldet: {text}",
   "The service that runs the model.": "Der Dienst, auf dem das Modell läuft.",
   "The setup changed since your last message:": "Das Setup hat sich seit deiner letzten Nachricht geändert:",
   "The thinking of {count} earlier answers is no longer sent: providers tie thinking to the model, system prompt and tools it was produced with.": {
