@@ -499,7 +499,7 @@ async function modelCommand(text) {
 }
 
 function currentChoices() {
-  return { prompt: promptSelect.value, agent: agentSelect.value, tools: toolCheckboxes.filter(c => c.checked).map(c => c.value),
+  return { prompt: promptSelect.value, agent: agentSelect.value, tools: toolCheckboxes.filter(c => c.checked).map(c => c.value), toolsOn: toolsCheckbox.checked,
     memory: memoryCheckbox.checked, approval: askApprovalCheckbox.checked, goals: goalsCheckbox.checked, projectFile: projectFileCheckbox.checked };
 }
 
@@ -1697,7 +1697,9 @@ function initialize(data) {
     agentSelect.value = chosen ? session.setup.agent || "" : session.setup.agent || data.default_agent || "";
   }
   for (const checkbox of toolCheckboxes) checkbox.checked = (kept?.tools || session.settings?.tools || toolCheckboxes.map(c => c.value)).includes(checkbox.value);
-  toolsCheckbox.checked = toolCheckboxes.some(c => c.checked);
+  // The Tools switch has its own state: turned off, the tools stay ticked behind it.
+  toolsCheckbox.checked = kept ? kept.toolsOn : toolCheckboxes.some(c => c.checked);
+  for (const checkbox of toolCheckboxes) checkbox.disabled = !toolsCheckbox.checked;
   syncToolGroups();
   askApprovalCheckbox.checked = kept ? kept.approval : session.settings?.ask_approval ?? true;
   memoryCheckbox.checked = kept ? kept.memory : session.settings?.use_memory ?? true;
