@@ -98,6 +98,7 @@ MyHarnessI18n.add({
   "Choose additional persona instructions and its suggested tools. You can change it during a conversation: your next message records the change.": "Scegli le istruzioni aggiuntive di un ruolo e i tool che suggerisce. Puoi cambiarlo durante una conversazione: la modifica viene registrata con il tuo prossimo messaggio.",
   "Choose an existing folder that this computer can access.": "Scegli una cartella esistente a cui questo computer può accedere.",
   "Choose an exported session JSON file to restore its conversation, memory and project workspace path.": "Scegli un file JSON di sessione esportato per ripristinarne conversazione, memoria e percorso del workspace del progetto.",
+  "Choose another model: click the model badge at the top of the page. If the service names a replacement, choose that one.": "Scegli un altro modello: clicca il badge del modello in alto nella pagina. Se il servizio indica un modello sostitutivo, scegli quello.",
   "Choose the base system instructions sent with every model request. You can change it during a conversation: your next message records the change.": "Scegli le istruzioni di sistema di base inviate con ogni richiesta al modello. Puoi cambiarle durante una conversazione: la modifica viene registrata con il tuo prossimo messaggio.",
   "Choose the correct project folder, then ask the model to use a file inside that folder.": "Scegli la cartella del progetto corretta, poi chiedi al modello di usare un file dentro quella cartella.",
   "Choose which model request of this session to read. The newest is shown by default.": "Scegli quale richiesta al modello di questa sessione leggere. Di default è mostrata la più recente.",
@@ -522,6 +523,7 @@ MyHarnessI18n.add({
   "The model or service needs a valid access key.": "Il modello o il servizio richiede una chiave di accesso valida.",
   "The model remembers nothing between requests. Checked: the harness keeps the conversation (the messages list at the bottom) and re-sends ALL of it with every request, which is why the 'in' token count grows each turn. Unchecked: only your new message is sent and nothing is kept, so the model can't refer to earlier messages.": "Il modello non ricorda nulla tra una richiesta e l’altra. Spuntato: l’harness conserva la conversazione (l’elenco dei messaggi in fondo) e la rimanda TUTTA a ogni richiesta, per questo il conteggio dei token 'in' cresce a ogni turno. Non spuntato: viene inviato solo il tuo nuovo messaggio e non si conserva nulla, quindi il modello non può fare riferimento ai messaggi precedenti.",
   "The model service could not complete this action.": "Il servizio del modello non è riuscito a completare questa azione.",
+  "The model service did not accept the selected model.": "Il servizio del modello non ha accettato il modello selezionato.",
   "The model service has reached a usage limit.": "Il servizio del modello ha raggiunto un limite di utilizzo.",
   "The model service refused this request.": "Il servizio del modello ha rifiutato questa richiesta.",
   "The model service says this account has no credits left.": "Il servizio del modello dice che questo account non ha più credito.",
@@ -542,6 +544,7 @@ MyHarnessI18n.add({
   "The same content as is sent to the model, reformatted for reading (the transmitted JSON is compact). Nothing is summarised, reordered or hidden. The id and tool_call_id fields match a tool result to its call. Added this turn is purple: the harness sends it. The response below, what comes back from the model, is blue.": "Lo stesso contenuto inviato al modello, riformattato per la lettura (il JSON trasmesso è compatto). Nulla è riassunto, riordinato o nascosto. I campi id e tool_call_id abbinano un risultato di tool alla sua chiamata. Ciò che è stato aggiunto in questo turno è viola: lo invia l’harness. La risposta qui sotto, ciò che torna dal modello, è blu.",
   "The selected model or service could not be found.": "Il modello o il servizio selezionato non è stato trovato.",
   "The selected project folder could not be opened.": "Impossibile aprire la cartella del progetto selezionata.",
+  "The service says: {text}": "Il servizio dice: {text}",
   "The service that runs the model.": "Il servizio che esegue il modello.",
   "The setup changed since your last message:": "La configurazione è cambiata dal tuo ultimo messaggio:",
   "The thinking of {count} earlier answers is no longer sent: providers tie thinking to the model, system prompt and tools it was produced with.": {

@@ -188,7 +188,7 @@ test('a service error keeps the answer for a post-mortem: status, request ID and
   const refused = await serviceError('anthropic', new Response(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'messages.3: bad\nblock' } }), { status: 400, headers: { 'request-id': 'req_1' } }), 'Check provider availability.');
   assert.ok(refused instanceof ServiceError);
   assert.equal(refused.message, 'anthropic refused the request (HTTP 400). The service says: messages.3: bad block');
-  assert.deepEqual(refused.response, { status: 400, request_id: 'req_1', body: '{"type":"error","error":{"type":"invalid_request_error","message":"messages.3: bad\\nblock"}}' });
+  assert.deepEqual(refused.response, { status: 400, request_id: 'req_1', body: '{"type":"error","error":{"type":"invalid_request_error","message":"messages.3: bad\\nblock"}}', says: 'messages.3: bad block' });
   const failure = failureDetails(refused, 'model', 'anthropic / claude', 'Retry.');
   assert.deepEqual(failure.response, refused.response);
   const shown = presentFailure(failure, '');

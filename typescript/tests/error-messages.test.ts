@@ -12,7 +12,7 @@ const examples = [
   ['Tokenizer helper is disconnected; connect it again', 'could not use the tokenizer helper'], ['Tokenizer helper denied the request (403).', 'could not use the tokenizer helper'],
   ['This website is not allowed to use the tokenizer helper', 'could not use the tokenizer helper'], ['Origin is not allowed', 'browser could not access'],
   ['Credentials were locked', 'connections were locked'], ['Enter an API key before continuing', 'valid access key'],
-  ['custom request failed (HTTP 402). Your account has no credits left.', 'no credits left'], ['openrouter request failed (HTTP 402). Your OpenRouter credits are used up.', 'no credits left'], ['HTTP 429', 'usage limit'], ['HTTP 404', 'could not be found'], ['HTTP 503', 'could not be reached'],
+  ['custom request failed (HTTP 402). Your account has no credits left.', 'no credits left'], ['openrouter request failed (HTTP 402). Your OpenRouter credits are used up.', 'no credits left'], ['HTTP 429', 'usage limit'], ['HTTP 404', 'could not be found'], ['gemini request failed (HTTP 404). Check the model ID and its availability on your account.', 'did not accept the selected model'], ['HTTP 503', 'could not be reached'],
   ['The model returned an empty reply', 'usable answer'], ['Provider stream ended before completion', 'stopped before'],
   ['Invalid tool arguments', 'missing or invalid information'], ['nobody answered the approval request', 'not run'],
   ['A turn is already running', 'still running'], ["'missing.txt' does not exist", 'file or folder could not be found'],
@@ -107,4 +107,24 @@ test('unexpected non-Error tokenizer failures receive a safe explanation', async
   const inspection = await adapter.inspectTokens({ model: 'q', messages: [], stream: true, options: { num_ctx: 1000 } });
   assert.match(inspection.explanation, /unavailable or returned an invalid response|did not return token pieces/); assert.doesNotMatch(inspection.explanation, /PRIVATE/);
   }
+});
+
+test('a cloud model the service refuses (HTTP 404) shows the service\'s own explanation, without Ollama advice', async () => {
+  const { serviceError } = await import('../src/failure.js');
+  const said = 'This model models/gemini-2.5-flash-lite is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features.';
+  const refused = await serviceError('gemini', Response.json({ error: { code: 404, message: said, status: 'NOT_FOUND' } }, { status: 404 }), 'Check the model ID and its availability on your account.');
+  assert.equal(refused.response.says, said);
+  const shown = presentFailure(failureDetails(refused, 'model', 'gemini / gemini-2.5-flash-lite', 'Retry.'), '');
+  const visible = shown.slice(0, shown.indexOf('Technical details:'));
+  assert.match(visible, /^The model service did not accept the selected model\.\nThe service says: This model models\/gemini-2\.5-flash-lite is no longer available to new users\./);
+  assert.match(visible, /To continue: Choose another model: click the model badge/);
+  assert.doesNotMatch(visible, /Ollama/);
+  // Ollama's own 404 keeps its advice; a body with no readable message adds no line.
+  assert.match(presentFailure(failureDetails('Ollama request failed with HTTP 404', 'model', 'Ollama', 'Retry.'), ''), /For Ollama, make sure the model is installed/);
+  const silent = await serviceError('openai', new Response('<html>not found</html>', { status: 404 }), 'Check the model ID.');
+  assert.equal(silent.response.says, undefined);
+  assert.doesNotMatch(presentFailure(failureDetails(silent), ''), /The service says/);
+  // Control characters are flattened and a long explanation is cut.
+  const long = await serviceError('anthropic', Response.json({ error: { message: 'a\nb' + 'x'.repeat(600) } }, { status: 404 }), '');
+  assert.equal(long.response.says!.slice(0, 3), 'a b'); assert.equal(long.response.says!.length, 400);
 });
