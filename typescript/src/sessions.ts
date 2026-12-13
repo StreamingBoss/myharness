@@ -23,7 +23,8 @@ export interface SessionRecord {
   missing_workspace?: boolean;
   project_instructions: [string, string] | null;
   events: Record<string, unknown>[];
-  settings: { use_memory: boolean; tools: string[]; ask_approval: boolean; goals?: boolean };
+  /** The switches, tools, system prompt and agent of the last message, kept even when Memory was off. */
+  settings: { use_memory: boolean; tools: string[]; ask_approval: boolean; goals?: boolean; prompt?: string; agent?: string };
   /** What the last request with memory was sent with: the next message records what changed since (`setup_changed`). */
   last_turn?: TurnSetup;
   /** Optional durable autonomous-work state. Older exports deliberately omit it. */

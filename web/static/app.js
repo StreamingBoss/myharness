@@ -1542,6 +1542,12 @@ function initialize(data) {
   edition.title = web
     ? t("The harness runs in this browser tab. Nothing is installed; files stay in browser storage or a folder you open, and commands cannot run.")
     : t("The harness runs on this computer. It uses your files, can run commands, and reads API keys from the environment.");
+  // A redraw of the open session (after a model or context change) keeps the choices made since its last message:
+  // they are only recorded when the next message is sent.
+  const kept = initialized && session.id && data.session?.id === session.id ? {
+    prompt: promptSelect.value, agent: agentSelect.value, tools: toolCheckboxes.filter(c => c.checked).map(c => c.value),
+    memory: memoryCheckbox.checked, approval: askApprovalCheckbox.checked, goals: goalsCheckbox.checked,
+  } : null;
   session = data.session || {};
   orchestrationPanel.initialize(data);
   sessionEvents = session.events || [];
@@ -1569,17 +1575,21 @@ function initialize(data) {
   if (session.snapshots?.prompt?.name && !prompts.some(p => p.name === session.snapshots.prompt.name)) promptSelect.add(new Option(t("{name} (saved with this session)", { name: session.snapshots.prompt.name }), session.snapshots.prompt.name));
   if (session.snapshots?.agent?.name && !agents.some(a => a.name === session.snapshots.agent.name)) agents.push({name: session.snapshots.agent.name, source: "saved session", tools: session.snapshots.agent.value?.tools || []});
   fillAgentSelect();
-  if (session.setup) {
-    // Before the first message the backend's default prompt and agent are preselected; afterwards those of the last message.
-    promptSelect.value = locked ? session.setup.prompt || "" : session.setup.prompt || data.default_prompt || "";
-    agentSelect.value = locked ? session.setup.agent || "" : session.setup.agent || data.default_agent || "";
+  if (kept) { promptSelect.value = kept.prompt; agentSelect.value = kept.agent; }
+  else if (typeof session.settings?.prompt === "string") { promptSelect.value = session.settings.prompt; agentSelect.value = session.settings.agent || ""; }
+  else if (session.setup) {
+    // Before the first message the backend's default prompt and agent are preselected; afterwards those of the last
+    // message, where "none" is a choice and stays none.
+    const chosen = locked || session.last_turn;
+    promptSelect.value = chosen ? session.setup.prompt || "" : session.setup.prompt || data.default_prompt || "";
+    agentSelect.value = chosen ? session.setup.agent || "" : session.setup.agent || data.default_agent || "";
   }
-  for (const checkbox of toolCheckboxes) checkbox.checked = (session.settings?.tools || toolCheckboxes.map(c => c.value)).includes(checkbox.value);
+  for (const checkbox of toolCheckboxes) checkbox.checked = (kept?.tools || session.settings?.tools || toolCheckboxes.map(c => c.value)).includes(checkbox.value);
   toolsCheckbox.checked = toolCheckboxes.some(c => c.checked);
   syncToolGroups();
-  askApprovalCheckbox.checked = session.settings?.ask_approval ?? true;
-  memoryCheckbox.checked = session.settings?.use_memory ?? true;
-  goalsCheckbox.checked = goalsEnabled && session.settings?.goals !== false;
+  askApprovalCheckbox.checked = kept ? kept.approval : session.settings?.ask_approval ?? true;
+  memoryCheckbox.checked = kept ? kept.memory : session.settings?.use_memory ?? true;
+  goalsCheckbox.checked = goalsEnabled && (kept ? kept.goals : session.settings?.goals !== false);
   initialized = true;
   updateContextMeter(data.last_prompt_tokens || null);
   replaySession();

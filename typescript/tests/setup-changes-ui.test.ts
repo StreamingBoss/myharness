@@ -62,3 +62,40 @@ test('a system prompt changed mid-conversation is confirmed before sending and s
   assert.equal(await page.locator('#prompt').inputValue(), 'policeman');
   assert.deepEqual(errors, []);
 });
+
+// "none" is a choice like any other: a redraw of the page (after a model or context change) or a reload keeps it, and
+// keeps Memory off, instead of bringing back the default system prompt and agent.
+test('a system prompt and agent set to none stay none after a redraw and a reload, with Memory off', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'myharness-setup-none-')); t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, 'prompts')); await mkdir(path.join(root, 'agents'));
+  await writeFile(path.join(root, 'prompts/anthropic-claude-opus-4.6-no-tools.md'), 'Default prompt.');
+  await writeFile(path.join(root, 'agents/pirate.md'), await (await import('node:fs/promises')).readFile('agents/pirate.md', 'utf8'));
+  const systems: string[] = [];
+  const harness = new NodeHarness({ workspace: root, projectRoot: root, model: 'qwen3:8b', contextLength: 32768, sessions: new SessionStore(path.join(root, 'sessions')), ollama: {
+    async *streamChat(payload: ModelRequest) {
+      systems.push(payload.messages[0]?.role === 'system' ? payload.messages[0].content : '');
+      yield JSON.stringify({ message: { content: 'answer ' + systems.length }, done: true });
+    }, async request() { return {}; },
+  } });
+  await harness.initialize(); t.after(() => harness.close());
+  const server = createHarnessServer(harness); await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => server.close());
+  const address = server.address(); assert.ok(address && typeof address !== 'string');
+  const browser = await chromium.launch({ executablePath: process.env.MYHARNESS_TEST_CHROMIUM ?? chromium.executablePath(), headless: true, args: ['--no-sandbox'] }); t.after(() => browser.close());
+  const page = await browser.newPage(); const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const ready = () => page.waitForFunction(() => document.querySelectorAll('.tool-checkbox').length > 0);
+  const choices = () => page.evaluate(() => [(document.getElementById('prompt') as HTMLSelectElement).value, (document.getElementById('agent') as HTMLSelectElement).value, (document.getElementById('use-memory') as HTMLInputElement).checked]);
+  await page.goto(`http://127.0.0.1:${address.port}`); await ready();
+  assert.deepEqual(await choices(), ['anthropic-claude-opus-4.6-no-tools', 'pirate', true]);
+  await page.locator('#prompt').selectOption(''); await page.locator('#agent').selectOption(''); await page.locator('#use-memory').click();
+  // A context change redraws the page from the backend, as a model change does.
+  const redrawn = page.waitForResponse(response => response.url().endsWith('/bootstrap'));
+  await page.locator('#context-limit').evaluate((slider: HTMLInputElement) => { slider.value = String(Number(slider.value) - 1); slider.dispatchEvent(new Event('change')); });
+  await redrawn; await page.waitForTimeout(100);
+  assert.deepEqual(await choices(), ['', '', false]);
+  await page.locator('#input').fill('first'); await page.locator('#send').click();
+  await page.locator('#messages').getByText('answer 1', { exact: true }).waitFor();
+  assert.deepEqual(systems, ['']);
+  await page.reload(); await ready();
+  assert.deepEqual(await choices(), ['', '', false]);
+  assert.deepEqual(errors, []);
+});

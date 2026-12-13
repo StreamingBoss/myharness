@@ -669,7 +669,7 @@ export class Harness implements TurnHost {
       if (this.settlementQueue.length) conversation.push(...this.settlementQueue.splice(0));
       const { includeGoals, enabledTools, kept } = this.turnTools(action, this.closing);
       // A disconnected MCP server keeps its tools selected for when it returns.
-      this.session.settings = { use_memory: action.useMemory, tools: kept, ask_approval: action.askApproval, goals: action.goals !== false };
+      this.session.settings = { use_memory: action.useMemory, tools: kept, ask_approval: action.askApproval, goals: action.goals !== false, prompt: action.prompt, agent: action.agent };
       if (this.session.name === 'New session') this.session.name = await this.uniqueName(sessionTitle(message) || 'New session', this.session.id);
       if (action.useMemory) {
         const current = this.turnSetup(action, kept);
