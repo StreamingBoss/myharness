@@ -1,3 +1,4 @@
+import { SILENCE_LIMIT_MS, silenceLimit, type SilenceLimit } from './silence.js';
 import { DiagnosticError, failureDetails, serviceError, streamError } from './failure.js';
 import type { ModelOption } from './model.js';
 import type { ChatMessage, ModelRequest, ToolCall } from './core.js';
@@ -113,7 +114,7 @@ export class CloudAdapter implements ModelAdapter {
   async inspectTokens(input: ModelRequest): Promise<TokenInspection> {
     return unavailable(input.model, this.provider, 'This adapter does not expose individual input token IDs. Generation usage is shown separately.');
   }
-  private async send(url: string, method: 'GET' | 'POST', body?: Data, signal?: AbortSignal, timeoutMs = 180_000): Promise<FetchResponse> {
+  private async send(url: string, method: 'GET' | 'POST', body?: Data, signal?: AbortSignal, timeoutMs = SILENCE_LIMIT_MS, silence?: SilenceLimit): Promise<FetchResponse> {
     if (!this.ready()) throw new Error(`Enter an API key for ${this.provider} before continuing.`);
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (this.provider === 'gemini') headers['x-goog-api-key'] = this.apiKey;
@@ -121,8 +122,10 @@ export class CloudAdapter implements ModelAdapter {
     else { headers['x-api-key'] = this.apiKey; headers['anthropic-version'] = '2023-06-01'; headers['anthropic-dangerous-direct-browser-access'] = 'true'; }
     const fetch_ = this.fetch_;
     let response: FetchResponse;
-    try { response = await fetch_(url, { method, headers, redirect: 'error', ...(body ? { body: JSON.stringify(body) } : {}), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) }); }
-    catch { if (signal?.aborted) throw new Error('stopped by the user'); throw new DiagnosticError(failureDetails(`Could not connect to ${this.provider}. Check browser access and your network connection.`, 'model', this.provider, 'Check the model service and network connection, then retry.', timeoutMs)); }
+    // A streamed answer has a limit on silence; any other request has one on its whole duration.
+    const limit = silence?.signal ?? (signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs));
+    try { const pending = fetch_(url, { method, headers, redirect: 'error', ...(body ? { body: JSON.stringify(body) } : {}), signal: limit }); response = await (silence ? silence.heard(pending) : pending); }
+    catch (error) { if (signal?.aborted) throw new Error('stopped by the user'); if (error instanceof DiagnosticError) throw error; throw new DiagnosticError(failureDetails(`Could not connect to ${this.provider}. Check browser access and your network connection.`, 'model', this.provider, 'Check the model service and network connection, then retry.', timeoutMs)); }
     if (!response.ok) {
       const reason = response.status === 401 || response.status === 403 ? 'Check your API key and account access.' : response.status === 404 ? 'Check the model ID and its availability on your account.' : response.status === 429 ? 'Quota or rate limit reached. Wait before retrying or check your provider account.' : 'Check provider availability and request limits.';
       const retry = response.headers?.get('retry-after');
@@ -135,10 +138,11 @@ export class CloudAdapter implements ModelAdapter {
     return this.normalize(object(await response.json()));
   }
   async *stream(input: ModelRequest, signal?: AbortSignal): AsyncGenerator<ModelEvent> {
-    const response = await this.send(endpoints[this.provider], 'POST', this.prepare({ ...input, stream: true }), signal);
+    const silence = silenceLimit(this.provider, signal);
+    const response = await this.send(endpoints[this.provider], 'POST', this.prepare({ ...input, stream: true }), signal, SILENCE_LIMIT_MS, silence);
     const items = new Map<number, Data>(), args = new Map<number, string>();
     let raw: Data = {}, ended = false;
-    for await (const event of readSSE(response)) {
+    for await (const event of readSSE(response, silence)) {
       const type = text(event.event_type), index = Number(event.index ?? event.output_index ?? 0), delta = object(event.delta);
       if (type === 'error' || type === 'interaction.failed' || type === 'response.failed') throw streamError(this.provider, event, this.apiKey);
       if (this.provider === 'openai') {

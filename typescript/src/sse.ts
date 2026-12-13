@@ -1,13 +1,14 @@
 import type { FetchResponse } from './ollama.js';
+import type { SilenceLimit } from './silence.js';
 
 /** UTF-8/CRLF-safe raw SSE events. Releases the stream on completion, error or cancellation. */
-export async function* sseEvents(response: Pick<FetchResponse, 'body'>): AsyncGenerator<{ event: string; data: string }> {
+export async function* sseEvents(response: Pick<FetchResponse, 'body'>, silence?: SilenceLimit): AsyncGenerator<{ event: string; data: string }> {
   if (!response.body) throw new Error('The provider returned no response body.');
   const reader = response.body.getReader(), decoder = new TextDecoder();
   let buffer = '', data: string[] = [], event = '';
   try {
     while (true) {
-      const next = await reader.read(); buffer += decoder.decode(next.value, { stream: !next.done });
+      const next = await (silence ? silence.heard(reader.read()) : reader.read()); buffer += decoder.decode(next.value, { stream: !next.done });
       let newline: number;
       while ((newline = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, newline).replace(/\r$/, ''); buffer = buffer.slice(newline + 1);
@@ -25,8 +26,8 @@ export async function* sseEvents(response: Pick<FetchResponse, 'body'>): AsyncGe
 }
 
 /** JSON provider events from an SSE stream. */
-export async function* readSSE(response: FetchResponse): AsyncGenerator<Record<string, unknown>> {
-  for await (const { event, data } of sseEvents(response)) {
+export async function* readSSE(response: FetchResponse, silence?: SilenceLimit): AsyncGenerator<Record<string, unknown>> {
+  for await (const { event, data } of sseEvents(response, silence)) {
     if (!data || data === '[DONE]') continue;
     let parsed: Record<string, unknown>;
     try { parsed = JSON.parse(data) as Record<string, unknown>; } catch { throw new Error('Invalid provider stream event.'); }
