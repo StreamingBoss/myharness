@@ -493,7 +493,7 @@ MyHarnessI18n.add({
   "The connection to your local computer could not complete this action.": "내 로컬 컴퓨터와의 연결이 이 작업을 완료하지 못했습니다.",
   "The conversation does not fit the available model memory, or cannot be shortened further.": "대화가 사용할 수 있는 모델 메모리에 들어가지 않거나 더 줄일 수 없습니다.",
   "The definition of every tool the model can call: name, description and parameters.": "모델이 호출할 수 있는 모든 도구의 정의: 이름, 설명, 파라미터.",
-  "The exact text the model reads for the next request: the system message, project instructions, tools and conversation, put together by the model's own template. Ollama builds it when asked, without generating an answer; other model services do not show theirs. Highlighted: special tokens and structural tags.": "다음 요청에서 모델이 읽는 텍스트 그대로입니다. 시스템 메시지, 프로젝트 지침, 도구, 대화를 모델 자체의 템플릿으로 조립한 것입니다. Ollama는 답변을 생성하지 않고 요청이 있을 때 이 텍스트를 만들어 줍니다. 다른 모델 서비스는 자기 텍스트를 보여 주지 않습니다. 강조 표시: 특수 토큰과 구조 태그.",
+  "The exact text the model reads for the next request: the system message, project instructions, tools and conversation, put together by the model's own template. Ollama builds it when asked, without generating an answer; other model services do not show theirs. Highlighted: special tokens and structural tags.": "다음 요청에서 모델이 읽는 텍스트 그대로입니다. 시스템 메시지, 프로젝트 지침, 도구, 대화를 모델 자체의 템플릿으로 조립한 것입니다. Ollama에 물어보면 답변을 생성하지 않고 이 텍스트를 만들어 줍니다. 다른 모델 서비스는 자신의 텍스트를 보여 주지 않습니다. 강조 표시: 특수 토큰과 구조 태그.",
   "The file changed since the harness last read it.": "하네스가 마지막으로 읽은 뒤 파일이 바뀌었습니다.",
   "The full prompt text as the model sees it after the template is applied.": "템플릿을 적용한 뒤 모델이 보는 그대로의 전체 프롬프트 텍스트입니다.",
   "The harness could not complete this action.": "하네스가 이 작업을 완료하지 못했습니다.",
