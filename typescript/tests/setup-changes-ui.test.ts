@@ -31,7 +31,7 @@ test('a system prompt changed mid-conversation is confirmed before sending and s
   await page.goto(`http://127.0.0.1:${address.port}`); await page.waitForFunction(() => document.querySelectorAll('.tool-checkbox').length > 0);
   assert.match(await page.locator('#harness-version').innerText(), /^v\d+\.\d+\.\d+$/);
   const choose = async (prompt: string) => {
-    await page.locator('#open-settings').click(); await page.locator('#prompt').selectOption(prompt); await page.keyboard.press('Escape');
+    await page.locator('#prompt').selectOption(prompt);
   };
   const send = async (text: string) => { await page.locator('#input').fill(text); await page.locator('#send').click(); };
 

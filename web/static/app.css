@@ -354,12 +354,21 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 /* ===== Layout: header, menus, composer, inspector ===== */
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-#app-header { flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
+#app-header { flex-shrink: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 12px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .brand { font-weight: 700; margin-right: auto; }
 .brand span { color: var(--accent); }
 .chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; font-size: 13px; color: var(--fg-muted); background: var(--bg); }
 .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok-soft); }
 .header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* System prompt and Agent: native selects shown as chips next to the model badge; the select shows the current choice. */
+#setup-picks { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.setup-pick { padding: 0 4px 0 10px; min-width: 0; cursor: pointer; }
+.setup-pick label { cursor: pointer; white-space: nowrap; }
+.setup-pick select { field-sizing: content; min-width: 0; max-width: 18em; padding: 3px 2px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 13px; text-overflow: ellipsis; cursor: pointer; }
+.setup-pick select:focus-visible { outline: none; }
+.setup-pick:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+.setup-pick:has(select:disabled) { opacity: 0.6; cursor: default; }
+.setup-pick select:disabled { cursor: default; }
 #theme-toggle { margin-left: 0; }
 #ui-language { padding: 5px 8px; border: 1px solid var(--btn-border); border-radius: 6px; background: var(--btn-bg); color: var(--btn-fg); font: inherit; font-size: 13px; }
 #context-line { flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 4px 16px 2px; border-bottom: 1px solid var(--border); font-size: 12px; background: var(--surface); color: var(--fg-muted); }
@@ -484,13 +493,18 @@ button:disabled { opacity: 0.5; cursor: default; }
   /* Header in two rows: brand, language and theme; then model, session and settings */
   #app-header { padding: 6px 12px; gap: 6px; }
   .header-actions { display: contents; }
-  .brand { order: 0; flex: 1 0 auto; white-space: nowrap; }
+  .brand { order: 0; flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #ui-language { order: 1; flex: 1 1 6em; min-width: 0; max-width: 8.5em; }
   #theme-toggle { order: 2; flex: 1 1 5.5em; min-width: 0; max-width: max-content; padding-left: 10px; padding-right: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #model-chip { order: 3; flex: 0 1 auto; min-width: 0; max-width: 32%; align-self: stretch; }
   #model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #sessions-btn { order: 4; flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
   #open-settings { order: 5; flex: 0 0 auto; }
+  #setup-picks { order: 6; flex: 1 1 100%; flex-wrap: nowrap; gap: 6px; }
+  .setup-pick { flex: 1 1 0; padding-left: 6px; }
+  /* Only the current name; the label stays for screen readers and in the hover text. */
+  .setup-pick label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .setup-pick select { field-sizing: fixed; flex: 1 1 0; width: 0; max-width: none; }
   #app-header::after { content: ""; order: 2; flex: 1 1 100%; height: 0; }
   #context-line { padding: 4px 12px 2px; gap: 8px; }
   #context-control { flex: 1 1 0; }

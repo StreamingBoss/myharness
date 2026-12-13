@@ -1794,7 +1794,7 @@ function placeSessionsPanel() {
   const r = sessionsBtn.getBoundingClientRect(), vw = document.documentElement.clientWidth;
   sessionsPanel.style.top = Math.round(r.bottom + 6) + "px";
   if (vw < 760) { sessionsPanel.style.left = "16px"; sessionsPanel.style.right = "16px"; sessionsPanel.style.width = "auto"; }
-  else { sessionsPanel.style.left = "auto"; sessionsPanel.style.width = ""; sessionsPanel.style.right = Math.max(16, Math.round(vw - r.right)) + "px"; }
+  else { sessionsPanel.style.left = "auto"; sessionsPanel.style.width = ""; sessionsPanel.style.right = Math.max(16, Math.min(Math.round(vw - r.right), vw - Math.min(480, vw - 32) - 16)) + "px"; }
 }
 function setSessionsOpen(open) {
   if (open) placeSessionsPanel();

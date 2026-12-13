@@ -278,6 +278,7 @@ test('static browser distribution runs the backend in a Worker, saves sessions/f
   // context is the slider in the context line, and there is no output budget (no limit is sent unless the provider requires one).
   await openSettings(page); assert.equal(await page.locator('#settings-drawer #browser-mcp-config-picker').count(), 0);
   assert.equal(await page.locator('#settings-advanced').count(), 0);
+  assert.equal(await page.locator('#app-header #setup-picks #prompt, #app-header #setup-picks #agent').count(), 2); assert.equal(await page.locator('#settings-drawer #prompt, #settings-drawer #agent, #settings-conversation').count(), 0);
   assert.equal(await page.locator('#harness-edition').innerText(), 'Web edition'); assert.match(await page.locator('#harness-edition').getAttribute('title') || '', /runs in this browser tab/);
   // Without a published maximum the slider ends at 1M; the 8,192-token default sits on its 8k stop.
   assert.equal(await page.locator('#context-limit').isVisible(), true); assert.equal(await page.locator('#context-limit').getAttribute('aria-valuetext'), '8k');

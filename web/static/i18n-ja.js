@@ -129,7 +129,6 @@ MyHarnessI18n.add({
   "Continue": "続きから使う",
   "Continue from here": "ここから続ける",
   "Continuing is offered at the end of a turn, where the model has given its answer.": "続きは、モデルが答えを返したターンの終わりで選べます。",
-  "Conversation": "会話",
   "Copied": "コピーしました",
   "Copy": "コピー",
   "Copy not available": "コピーできません",

@@ -132,7 +132,6 @@ MyHarnessI18n.add({
   "Continue": "Continuar",
   "Continue from here": "Continuar desde aquí",
   "Continuing is offered at the end of a turn, where the model has given its answer.": "Se puede continuar al final de un turno, cuando el modelo ya ha dado su respuesta.",
-  "Conversation": "Conversación",
   "Copied": "Copiado",
   "Copy": "Copiar",
   "Copy not available": "No se puede copiar",

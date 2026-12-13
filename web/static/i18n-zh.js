@@ -129,7 +129,6 @@ MyHarnessI18n.add({
   "Continue": "继续",
   "Continue from here": "从这里继续",
   "Continuing is offered at the end of a turn, where the model has given its answer.": "只能在一轮结束、模型给出回答之后继续。",
-  "Conversation": "对话",
   "Copied": "已复制",
   "Copy": "复制",
   "Copy not available": "无法复制",

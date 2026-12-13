@@ -129,7 +129,6 @@ MyHarnessI18n.add({
   "Continue": "Devam et",
   "Continue from here": "Buradan devam et",
   "Continuing is offered at the end of a turn, where the model has given its answer.": "Devam etme, modelin yanıtını verdiği bir turun sonunda sunulur.",
-  "Conversation": "Sohbet",
   "Copied": "Kopyalandı",
   "Copy": "Kopyala",
   "Copy not available": "Kopyalama kullanılamıyor",

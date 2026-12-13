@@ -129,7 +129,6 @@ MyHarnessI18n.add({
   "Continue": "जारी रखें",
   "Continue from here": "यहाँ से जारी रखें",
   "Continuing is offered at the end of a turn, where the model has given its answer.": "जारी रखने का विकल्प टर्न के अंत में मिलता है, जहाँ मॉडल अपना जवाब दे चुका होता है।",
-  "Conversation": "बातचीत",
   "Copied": "कॉपी हो गया",
   "Copy": "कॉपी करें",
   "Copy not available": "कॉपी उपलब्ध नहीं",
