@@ -33,6 +33,8 @@ export interface InspectionPort {
   readonly provider?: string;
   requestMetadata?(payload: ModelRequest): Record<string, unknown>;
   inspectTokens?(payload: ModelRequest, signal?: AbortSignal, progress?: InspectionProgress): Promise<TokenInspection>;
+  /** The exact text the model would read for this request, when the provider can build it without generating (Ollama). Rejects with the reason when that fails. */
+  renderPrompt?(payload: ModelRequest, signal?: AbortSignal): Promise<string> | undefined;
 }
 export function unavailable(model: string, provider: string, explanation: string): TokenInspection {
   return { model, provider, source: 'No token sequence available', fidelity: 'unavailable', explanation,

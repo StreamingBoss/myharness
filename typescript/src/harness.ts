@@ -5,7 +5,7 @@ import { OllamaAdapter } from './ollama.js';
 import { createTwoFilesPatch } from 'diff';
 import { HarnessCore, STOPPED_RESULT, type ApprovalOutcome, type ChatMessage, type CoreEvent, type ModelRequest, type ToolDefinition, type ToolResult, type Turn, type TurnHost, type TurnOutcome } from './core.js';
 import { Execution, positiveLimit, executionClock, type ExecutionClock, type ExecutionSnapshot, type StopCause, type RequestBudget } from './execution.js';
-import { characters, estimateTokens, json, lines, pythonRepr, renderQwenPrompt, retainedBoundary, sliceCharacters, splitJson } from './format.js';
+import { characters, estimateTokens, json, lines, pythonRepr, retainedBoundary, sliceCharacters, splitJson } from './format.js';
 import { skillContext, skillsSection, type Skill } from './catalog.js';
 import type { CatalogPort, OwnKind, RuntimePort, WorkspacePort } from './runtime.js';
 import { ESCAPE_NOTE, unescape } from './workspace.js';
@@ -1417,7 +1417,20 @@ export class Harness implements TurnHost {
       yield { type: 'context', action: 'compact', reason: `— compacted ${boundary} earlier messages —`, summary: summary.trim(), memory: this.memoryText() };
     } catch (error) { yield { type: 'context', action: 'error', reason: `Compaction failed; memory unchanged: ${(error as Error).message}`, ...(!this.stopped() ? { failure: failureDetails(error) } : {}), memory: this.memoryText() }; }
   }
-  async explore(action: Omit<TurnAction, 'message' | 'askApproval'>, describeModel = true): Promise<Record<string, unknown>> {
+  /**
+   * `renderPrompt` asks the model service for the exact text of the next request (the Final prompt view). Only Ollama
+   * can build it, with the model's own template and without generating; `final_reason` says why there is no text.
+   */
+  /** The next request as the turn loop would send it, rendered by the model service instead of generated. */
+  private async finalPrompt(messages: ChatMessage[], tools: ToolDefinition[]): Promise<{ final: string; final_reason?: string }> {
+    const provider = this.state.provider ?? 'ollama';
+    const payload: ModelRequest = { model: this.model(), messages, stream: false, options: { num_ctx: this.contextLength(), ...(this.state.maxOutputTokens ? { num_predict: this.state.maxOutputTokens } : {}) }, ...(this.state.provider ? { provider } : {}), ...(tools.length ? { tools } : {}) };
+    try {
+      const rendering = this.adapter.renderPrompt?.(payload);
+      return rendering ? { final: await rendering } : { final: '', final_reason: `The final prompt is not published by this model service (${provider}).` };
+    } catch (error) { return { final: '', final_reason: (error as Error).message }; }
+  }
+  async explore(action: Omit<TurnAction, 'message' | 'askApproval'>, describeModel = true, renderPrompt = false): Promise<Record<string, unknown>> {
     const warnings: string[] = [];
     try { await this.workspace.refresh(); }
     catch { warnings.push('The workspace could not be refreshed. Showing available session instructions and the last known workspace data; reconnect or select the project to refresh them.'); }
@@ -1440,7 +1453,7 @@ export class Harness implements TurnHost {
     const history = action.useMemory ? this.state.memory : [], withSkills = action.tools.includes('use_skill');
     const system = this.systemMessages(setup, withSkills, action.tools);
     return { warnings, mcp: this.mcp.status(), system_prompt: this.selectedPrompt(setup.prompt), prompt_name: setup.prompt, agent: this.selectedAgent(setup.agent), agent_name: setup.agent,
-      tools: json(tools, 2), template: show.template, parameters: show.parameters, ...(kv ? { kv_cache: kv, kv_text: kvText(kv) } : {}), final: this.model().includes('qwen') ? renderQwenPrompt([...system, ...history, { role: 'user', content: '(your next message)' }], tools) : `The reconstruction is only written for Qwen templates, and the model is ${this.model()}.`,
+      tools: json(tools, 2), template: show.template, parameters: show.parameters, ...(kv ? { kv_cache: kv, kv_text: kvText(kv) } : {}), ...(renderPrompt ? await this.finalPrompt([...system, ...history, { role: 'user', content: '(your next message)' }], tools) : { final: '' }),
       skills: withSkills ? Object.values(this.effectiveSkills()) : [], skills_section: withSkills ? skillsSection(this.effectiveSkills()) : '', skills_listed: withSkills, project_instructions: this.session.project_instructions ?? this.catalog.projectInstructions(), project_file: setup.project_file !== false, skill_context: this.skillContext([...system, ...history]) };
   }
 }

@@ -63,7 +63,7 @@ test('catalog loading, system ordering, frozen snapshots, manual skills and expl
   assert.deepEqual(changed.changes, [{ what: 'prompt', from: 'product', to: '', from_text: 'Product rules', to_text: '' }, { what: 'agent', from: 'coder', to: 'plain', from_value: harness.activeSessionRecord().events.length ? (changed.changes as { from_value: unknown }[])[1]!.from_value : null, to_value: (changed.changes as { to_value: unknown }[])[1]!.to_value }]);
   assert.match(model.requests[1]!.messages[0]!.content, /^Plain persona/); assert.doesNotMatch(model.requests[1]!.messages[0]!.content, /Product rules/);
   assert.deepEqual(harness.activeSessionRecord().snapshots.prompt, { name: '', text: '' });
-  const explore = await harness.explore(turn({ prompt: 'product', tools: ['use_skill'] })); assert.equal(explore.system_prompt, 'Edited product'); assert.equal(explore.skills_listed, true); assert.match(String(explore.final), /your next message/);
+  const explore = await harness.explore(turn({ prompt: 'product', tools: ['use_skill'] })); assert.equal(explore.system_prompt, 'Edited product'); assert.equal(explore.skills_listed, true); assert.equal(explore.final, '');
   const bare = await harness.explore(turn({ tools: [] })); assert.equal(bare.skills_listed, false); assert.deepEqual(bare.skills, []); assert.equal(bare.skills_section, '');
   assert.match((await harness.runTool('use_skill', { name: 'basic' }, ['use_skill']) as { text: string }).text, /project skill/);
   assert.match((await harness.runTool('use_skill', { name: 'missing' }, ['use_skill']) as { text: string }).text, /there is no skill/);
@@ -71,7 +71,7 @@ test('catalog loading, system ordering, frozen snapshots, manual skills and expl
   assert.equal((harness.bootstrap && await harness.bootstrap()).locked, null);
   await collect(harness.submit(turn({ message: '/basic', prompt: 'product', useMemory: false })));
   assert.match(model.requests[2]!.messages[0]!.content, /Edited product/);
-  harness.state.model = 'other'; assert.match(String((await harness.explore(turn())).final), /only written for Qwen/);
+  harness.state.model = 'other'; assert.match(String((await harness.explore(turn(), true, true)).final_reason), /final prompt is not published/);
   assert.equal(harness.activeSessionRecord().settings.use_memory, false);
 });
 

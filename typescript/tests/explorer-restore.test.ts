@@ -11,6 +11,7 @@ test('restored session exposes saved harness details despite unavailable live wo
   const modelPort = {
     async *streamChat() { yield JSON.stringify({ message: { content: 'reply' }, done: true }); },
     async request() { descriptionCalls++; throw new Error('PRIVATE provider response'); },
+    async renderPrompt(payload: { messages: { content: string }[] }) { return payload.messages.map(message => message.content).join('\n'); },
   };
   const original = await BrowserHarness.open({ storage, library, seed: { 'AGENTS.md': 'Saved project instructions' }, model: 'qwen-test', modelPort });
   const action = { message: 'hello', useMemory: true, tools: ['read_file', 'use_skill'], askApproval: true, agent: 'archived', prompt: 'archived' };
@@ -20,7 +21,7 @@ test('restored session exposes saved harness details despite unavailable live wo
   t.after(() => original.close()); t.after(() => restored.close());
   const imported = await restored.importSession(exported); await restored.activateSession(imported.id);
   t.mock.method(BrowserWorkspace.prototype, 'refresh', async () => { throw new Error('PRIVATE workspace failure'); });
-  const details = await restored.explore({ ...action, prompt: 'archived', agent: 'archived' });
+  const details = await restored.explore({ ...action, prompt: 'archived', agent: 'archived' }, true, true);
   assert.equal(details.system_prompt, 'Saved system instructions');
   assert.equal((details.agent as { prompt: string }).prompt, 'Saved agent instructions');
   assert.equal((details.skills as { body: string }[])[0]!.body, 'Saved skill instructions');

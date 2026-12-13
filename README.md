@@ -86,7 +86,8 @@ tokenizer setup, remote Gemini configuration, and exactness limits.
 
 The **Chat** pane shows answers and actions. **Internals** shows the API exchange
 and tool effects. **Explore** shows the pieces used to build a request, the model's
-Ollama template, and an illustrative Qwen prompt reconstruction. Hover over the
+Ollama template, and the final prompt: the exact text an Ollama model reads,
+built by Ollama with the model's own template. Hover over the
 controls for explanations.
 
 ## Run entirely in the browser
@@ -571,8 +572,9 @@ MCP stdio servers also run with your permissions, and MCP tools can do whatever
 their server does; configure only servers you trust.
 
 SENT contains the actual model API payload. RECEIVED combines streamed content
-and thinking with the final statistics. The prompt reconstruction is illustrative,
-not a capture of Ollama's internal rendered text. Token estimates use character
+and thinking with the final statistics. The final prompt is built by Ollama in a
+separate render-only request, without generating; it is not a capture of the
+generation request itself, and other model services do not show theirs. Token estimates use character
 counts; the context meter uses Ollama's measured input count in real-model mode
 and a labelled demo estimate in scripted mode. Summaries are lossy.
 Displayed thinking is model-provided text, not a guarantee of its internal reasoning.

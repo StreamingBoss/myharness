@@ -127,8 +127,9 @@ repeat-call guard used by the core; the UI only words `guard` events and denials
 
 Context handling trims old tool output at 75% pressure and attempts summarization
 at 90%, retaining the last four messages and whole tool batches. Failed, empty,
-incomplete or larger summaries leave memory unchanged. Estimates and Qwen prompt
-reconstruction remain illustrative. Node Stop aborts model requests and command
+incomplete or larger summaries leave memory unchanged. Estimates remain
+illustrative; the final prompt view asks Ollama to render the next request
+(`_debug_render_only`) and gives a reason for other providers. Node Stop aborts model requests and command
 process groups and denies pending approvals. Resume repairs incomplete tool
 batches without rerunning them.
 

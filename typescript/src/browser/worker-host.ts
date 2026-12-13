@@ -67,7 +67,7 @@ export class WorkerHost {
         case 'addOwn': value = await backend.addOwn(payload); break;
         case 'deleteOwn': value = await backend.deleteOwn(payload); break;
         case 'previewTurn': value = { changes: backend.previewTurn(turnAction(payload, false)) }; break;
-        case 'explore': value = await backend.explore(turnAction(payload, false), payload.describe_model !== false); break;
+        case 'explore': value = await backend.explore(turnAction(payload, false), payload.describe_model !== false, payload.render_prompt === true); break;
         case 'importProject': value = await backend.importProject(payload); break;
         case 'exportProject': value = await backend.exportProject(); break;
         case 'attachLocalFolder': value = await backend.attachLocalFolder(payload.handle as LocalDirectory); break;

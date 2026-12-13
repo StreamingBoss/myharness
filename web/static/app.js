@@ -791,7 +791,7 @@ const EXPLORE_NOTES = {
   tools: t("The checked tools, exactly as the harness sends them: a separate 'tools' field of the request, next to 'messages'. The model's template then turns them into text inside the system part; see 'final prompt'."),
   skills: t("Green = text present in the harness context: names/descriptions in the system message, instruction lines in retained messages or the active turn. Updates as skills load via use_skill, /name or read_file; clears when that text leaves memory. Ollama may truncate overflowing requests without reporting which text remains. Skills are skills/<name>/SKILL.md files, in myharness or in the project folder."),
   template: t("Comes with the model, from Ollama (/api/show). The template is the program that turns the system message, the tools and the conversation into the single text the model reads. The parameters are the model's default settings. The KV cache estimate shows how much memory the harness's working context reserves for this model."),
-  final: t("An illustrative Qwen prompt reconstruction for the next request, including project instructions, tools and conversation. This is generated locally, not captured from Ollama; a different model template or Ollama version may render different text. SENT shows the actual API payload. Highlighted: special tokens and structural tags."),
+  final: t("The exact text the model reads for the next request: the system message, project instructions, tools and conversation, put together by the model's own template. Ollama builds it when asked, without generating an answer; other model services do not show theirs. Highlighted: special tokens and structural tags."),
 };
 
 function currentTools() {
@@ -801,7 +801,7 @@ function currentTools() {
 function showHighlighted(text) {
   // special tokens like <|im_start|> and structural tags in color; everything else as text
   exploreEl.replaceChildren();
-  const pattern = /<\|[a-z_]+\|>|<\/?(?:tools|tool_call|tool_response|think)>|\/think/g;
+  const pattern = /<\|[a-z_]+\|>|<(?:start_of_turn|end_of_turn|bos)>|<\/?(?:tools|tool_call|tool_response|think)>|\/think/g;
   let last = 0;
   for (const match of text.matchAll(pattern)) {
     exploreEl.append(text.slice(last, match.index));
@@ -1075,6 +1075,7 @@ async function refreshExplorer() {
         prompt: promptSelect.value,
         tools: currentTools(),
         describe_model: view === "template",
+        render_prompt: view === "final",
       }),
     });
     data = await resp.json();
@@ -1113,13 +1114,14 @@ async function refreshExplorer() {
     text = t("TEMPLATE") + "\n\n" + data.template + "\n\n" + t("PARAMETERS") + "\n\n" + data.parameters +
       (data.kv_text ? "\n\n" + t("KV CACHE (estimate)") + "\n\n" + data.kv_text : "");
   } else {
-    text = data.final;
+    // Without a text, the harness gives the reason (final_reason) instead.
+    text = data.final_reason ? formatFailure(undefined, data.final_reason) : data.final;
   }
-  if (view !== "template" && view !== "skills") {
+  if (view !== "template" && view !== "skills" && !data.final_reason) {
     note += "  " + t("(~{count} tokens)", { count: Math.round(text.length / 4) });
   }
   exploreNote.textContent = note;
-  if (view === "final") showHighlighted(text);
+  if (view === "final" && !data.final_reason) showHighlighted(text);
   else exploreEl.textContent = text;
 }
 

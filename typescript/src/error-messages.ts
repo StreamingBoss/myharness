@@ -4,6 +4,8 @@ import { english, type Translator } from './text.js';
 export interface ErrorExplanation { message: string; next: string }
 /** Exported so the interface-language catalogs can list these texts (scripts/i18n-keys.mjs). */
 export const explanations: [RegExp, string, string][] = [
+  [/final prompt is not published/i, 'This model service does not show the final prompt.', 'Only a local Ollama model can show the exact text it reads: other services build that text on their own servers. The Request tab shows what the harness sends.'],
+  [/final prompt rendering failed|did not return a final prompt/i, 'Ollama could not build the final prompt.', 'Check that Ollama is running, up to date and has the selected model installed, then open this tab again.'],
   [/Tokenizer helper (unavailable|is disconnected|connection is unavailable|denied)|not allowed to use the tokenizer helper/i, 'The page could not use the tokenizer helper on this computer.', 'You can keep chatting. Check that the helper is running and was started for this website, then reconnect it in the token viewer.'],
   [/Origin|loopback|local.network permission|HTTP loopback/i, 'The browser could not access the local service.', 'Check the service address (click the model badge at the top of the page) and allow local-network access if your browser asks. The service must allow this website address, including http or https and its port.'],
   [/credential.*locked|credentials were locked|cancelled by credential locking/i, 'Your connections were locked, so this operation was stopped.', 'Reconnect your model: click the model badge at the top of the page, then enter its API key again or choose Ollama.'],
