@@ -21,7 +21,7 @@
   </div>
   <div class="header-actions">
     <button id="sessions-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="sessions-panel" title="Open the list of saved sessions: load one to continue it, start a new one, rename, delete, export or import.">Session: <strong id="session-title">…</strong> ▾</button>
-    <button id="open-settings" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-drawer" title="Open the settings: model, instructions, project folder and connections.">Settings</button>
+    <button id="open-settings" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-drawer" title="Choose the project folder that file tools and project instructions use.">Workspace</button>
     <select id="ui-language" aria-label="Language" title="Interface language. The choice is saved in this browser. Only the interface is translated: what the harness sends to the model, and what the model answers, are unchanged."></select>
     <button id="theme-toggle" type="button" title="Switch between the light and dark theme. Without a choice, the theme follows your system setting. Display preference only, stored in this browser."></button>
   </div>
@@ -53,8 +53,8 @@
   <p class="note">Play shows a session's recorded events one at a time and calls no model. Continue opens it so you can keep going with a model. Import adds a session file to this list; use Export and Import to move a session to another device.</p>
 </div>
 
-<aside id="settings-drawer" class="drawer" role="dialog" aria-modal="true" aria-label="Settings" hidden>
-  <h2>Settings <button id="close-settings" type="button" title="Close the settings drawer and return to the chat.">Close</button></h2>
+<aside id="settings-drawer" class="drawer" role="dialog" aria-modal="true" aria-label="Workspace" hidden>
+  <h2>Workspace <button id="close-settings" type="button" title="Close the workspace drawer and return to the chat.">Close</button></h2>
   <section id="settings-model" aria-label="Model"></section>
   <div id="settings-bar">
     <section id="settings-project" class="settings-group" aria-labelledby="settings-project-title">
@@ -143,8 +143,8 @@
   <div class="tabbar" role="tablist" aria-label="Inspector views">
     <div class="tabs">
       <button class="tab" role="tab" data-view="request" id="tab-request" aria-selected="true" title="Exactly what the model receives with a request: the system message, the tool schemas, memory and what was added this turn.">Request</button>
-      <button class="tab" role="tab" data-view="system" id="tab-system" aria-selected="false" title="The base prompt chosen in Settings: the first section of the system message.">Base prompt</button>
-      <button class="tab" role="tab" data-view="agent" id="tab-agent" aria-selected="false" title="The agent persona selected in Settings, if any.">Agent</button>
+      <button class="tab" role="tab" data-view="system" id="tab-system" aria-selected="false" title="The system prompt chosen in the top bar: the first section of the system message.">Base prompt</button>
+      <button class="tab" role="tab" data-view="agent" id="tab-agent" aria-selected="false" title="The agent persona chosen in the top bar, if any.">Agent</button>
       <button class="tab" role="tab" data-view="project" id="tab-project" aria-selected="false" title="The project instructions file (AGENTS.md) read for this session.">Project file</button>
       <button class="tab" role="tab" data-view="mcp" id="tab-mcp" aria-selected="false" title="Connected MCP servers, their tools and the configuration editor.">MCP</button>
       <button class="tab" role="tab" data-view="skills" id="tab-skills" aria-selected="false" title="Every skill: its name and description go in each request; the full text only after the model loads it.">Skills</button>

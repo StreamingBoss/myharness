@@ -36,7 +36,7 @@ export async function mountBrowser(): Promise<void> {
   const client = new WorkerClient(new Worker(url, { type: 'module' }) as unknown as WorkerPort);
   window_.harness = client; window_.MYHARNESS_FETCH = browserFetch(client);
   window_.MYHARNESS_EXPORT_SESSION = async id => { const session = await client.call('getSession', { id }) as { name: string }; download(session.name + '.json', session); };
-  // Settings drawer, Web edition: folder sources in the project group. The model is connected from its badge only; the edition is shown next to the version.
+  // Workspace drawer, Web edition: folder sources in the project group. The model is connected from its badge only; the edition is shown next to the version.
   const modelSection = document.getElementById('settings-model')!;
   modelSection.innerHTML = '<span id="browser-runtime-status" role="status"></span>';
   translate(modelSection);
